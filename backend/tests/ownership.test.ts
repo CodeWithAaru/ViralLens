@@ -10,6 +10,10 @@ vi.mock("../src/services/documents/vectorStore", () => ({
   upsertChunkEmbedding: vi.fn(),
 }));
 
+vi.mock("../src/services/retrieval", () => ({
+  retrieve: vi.fn().mockResolvedValue({ queryEmbedding: [], chunks: [] }),
+}));
+
 vi.mock("../src/services/storage", () => ({
   getStorage: () => ({
     name: "local",

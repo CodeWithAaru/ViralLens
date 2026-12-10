@@ -65,6 +65,21 @@ const envSchema = z.object({
     .default("false"),
   OCR_PROVIDER: z.enum(["none", "tesseract"]).default("none"),
 
+  RETRIEVAL_TOP_K: z.coerce.number().int().positive().default(6),
+  RETRIEVAL_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.25),
+  RETRIEVAL_CURRENT_VERSION_ONLY: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false")
+    .default("true"),
+  RETRIEVAL_HYBRID_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false")
+    .default("true"),
+  RETRIEVAL_OVERFETCH: z.coerce.number().int().positive().default(3),
+  RETRIEVAL_MAX_PER_DOCUMENT: z.coerce.number().int().positive().default(3),
+
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
 });
 

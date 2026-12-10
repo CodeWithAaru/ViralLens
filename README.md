@@ -91,6 +91,12 @@ By default the API uses **mock** LLM and embedding providers so you can develop 
 | `EMBEDDING_PROVIDER` | `mock` \| `openai` \| `ollama` |
 | `EMBEDDING_*` | Embedding model + dimensions |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | Text chunking |
+| `RETRIEVAL_TOP_K` | Max chunks returned to the LLM (default 6) |
+| `RETRIEVAL_SIMILARITY_THRESHOLD` | Min cosine similarity (default 0.25 for mock/dev) |
+| `RETRIEVAL_CURRENT_VERSION_ONLY` | Search only current document versions (default true) |
+| `RETRIEVAL_HYBRID_ENABLED` | Blend keyword FTS with vectors via RRF (default true) |
+| `RETRIEVAL_OVERFETCH` | Over-fetch multiplier before post-process (default 3) |
+| `RETRIEVAL_MAX_PER_DOCUMENT` | Cap chunks per document in context (default 3) |
 | `MAX_UPLOAD_BYTES` | Upload size limit |
 | `ALLOWED_MIME_TYPES` | Comma-separated MIME allow-list |
 

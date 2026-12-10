@@ -2,8 +2,8 @@ import { MessageRole } from "@prisma/client";
 import { z } from "zod";
 import { NotFoundError, ValidationError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
-import { getEmbeddingProvider, getLlmProvider } from "../ai";
-import { searchSimilarChunks } from "../documents/vectorStore";
+import { getLlmProvider } from "../ai";
+import { retrieve } from "../retrieval";
 
 export const askSchema = z.object({
   question: z.string().min(1).max(4000),
@@ -23,6 +23,7 @@ interface Citation {
   documentTitle: string;
   chunkIndex: number;
   pageNumber: number | null;
+  sectionTitle?: string | null;
   excerpt: string;
   score: number;
 }
@@ -153,7 +154,8 @@ function buildSystemPrompt(citations: Citation[]): string {
   const contextBlocks = citations
     .map((c, i) => {
       const page = c.pageNumber != null ? `, page ${c.pageNumber}` : "";
-      return `[Excerpt ${i + 1}] (document: "${c.documentTitle}", chunk ${c.chunkIndex}${page})\n${c.excerpt}`;
+      const section = c.sectionTitle ? `, section "${c.sectionTitle}"` : "";
+      return `[Excerpt ${i + 1}] (document: "${c.documentTitle}", chunk ${c.chunkIndex}${page}${section})\n${c.excerpt}`;
     })
     .join("\n\n");
 
@@ -204,24 +206,22 @@ export async function askQuestion(userId: string, input: z.infer<typeof askSchem
     },
   });
 
-  const embedder = getEmbeddingProvider();
-  const [queryEmbedding] = await embedder.embed([question]);
-  const similar = await searchSimilarChunks({
+  const retrieval = await retrieve({
     userId,
-    embedding: queryEmbedding!,
+    question,
     documentId: input.documentId,
-    limit: 6,
   });
 
-  const citations: Citation[] = similar.map((chunk) => ({
-    chunkId: chunk.id,
+  const citations: Citation[] = retrieval.chunks.map((chunk) => ({
+    chunkId: chunk.chunkId,
     documentId: chunk.documentId,
     documentVersionId: chunk.documentVersionId,
     documentTitle: chunk.documentTitle,
     chunkIndex: chunk.chunkIndex,
     pageNumber: chunk.pageNumber ?? null,
+    sectionTitle: chunk.sectionTitle,
     excerpt: chunk.content.slice(0, 600),
-    score: 1 - Number(chunk.distance),
+    score: chunk.score,
   }));
 
   const history = await prisma.chatMessage.findMany({

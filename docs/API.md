@@ -140,6 +140,18 @@ Processing runs outside controllers:
 
 Vector search uses a **HNSW** cosine index on `document_chunks.embedding`. Tunables: `CHUNK_SIZE`, `CHUNK_OVERLAP`, `EMBEDDING_BATCH_SIZE`, `EMBEDDING_MAX_RETRIES`, `EMBEDDING_RETRY_DELAY_MS`.
 
+### Retrieval (`services/retrieval`)
+
+Chat ask uses a standalone **RetrievalService** that always scopes by authenticated `userId`:
+
+- Cosine similarity against **current document versions** only (by default)
+- Configurable top-K, similarity threshold, over-fetch, and max chunks per document
+- Optional **hybrid** keyword search (`to_tsvector` + GIN index, with ILIKE fallback) merged via reciprocal rank fusion
+- Post-process: threshold, content-hash / near-duplicate dedupe, context-aware selection
+- Source metadata on chunks: page, section title/type, extraction method, JSON metadata
+
+Tunables: `RETRIEVAL_TOP_K`, `RETRIEVAL_SIMILARITY_THRESHOLD` (default `0.25` for mock/dev; production providers often use `0.6`–`0.75`), `RETRIEVAL_CURRENT_VERSION_ONLY`, `RETRIEVAL_HYBRID_ENABLED`, `RETRIEVAL_OVERFETCH`, `RETRIEVAL_MAX_PER_DOCUMENT`.
+
 Supported uploads include PDF, TXT, Markdown, and DOCX.
 
 #### OCR limitation
@@ -166,7 +178,7 @@ Scanned / image-only PDFs have no digital text layer. By default `OCR_ENABLED=fa
 }
 ```
 
-Retrieval and writes are scoped by authenticated `userId`. Assistant answers persist `DocumentSourceReference` rows (not client-supplied citations).
+Retrieval and writes are scoped by authenticated `userId` (never from the client body). Assistant answers persist `DocumentSourceReference` rows (not client-supplied citations). Citations may include page number and section title when present on the chunk.
 
 ## Health
 
