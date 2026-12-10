@@ -18,8 +18,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     try {
       const data = await documentsApi.list();
       setDocuments(data.documents);
@@ -28,7 +28,7 @@ export default function DashboardPage() {
       setError(err instanceof ApiError ? err.message : "Failed to load dashboard");
       setDocuments([]);
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, []);
 
@@ -42,7 +42,7 @@ export default function DashboardPage() {
     );
     if (!hasPending) return;
     const timer = setInterval(() => {
-      void load();
+      void load({ silent: true });
     }, 3000);
     return () => clearInterval(timer);
   }, [documents, load]);

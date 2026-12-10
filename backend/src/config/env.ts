@@ -64,7 +64,8 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v === "true")
     .default("false"),
-  OCR_PROVIDER: z.enum(["none", "tesseract"]).default("none"),
+  // Only "none" is supported today — scanned PDFs fail with OCR_REQUIRED.
+  OCR_PROVIDER: z.enum(["none"]).default("none"),
 
   RETRIEVAL_TOP_K: z.coerce.number().int().positive().default(6),
   RETRIEVAL_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.25),
@@ -95,11 +96,26 @@ if (!parsed.success) {
 const data = parsed.data;
 
 if (data.STORAGE_DRIVER === "s3") {
-  const missing = ["S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"].filter(
-    (key) => !process.env[key],
+  console.error(
+    "STORAGE_DRIVER=s3 is not implemented with SigV4. Use STORAGE_DRIVER=local (default) or wire @aws-sdk/client-s3 before enabling S3.",
   );
-  if (missing.length > 0) {
-    console.error(`STORAGE_DRIVER=s3 requires: ${missing.join(", ")}`);
+  process.exit(1);
+}
+
+if (data.NODE_ENV === "production") {
+  const prodErrors: string[] = [];
+  if (data.LLM_PROVIDER === "mock") {
+    prodErrors.push("LLM_PROVIDER=mock is not allowed in production");
+  }
+  if (data.EMBEDDING_PROVIDER === "mock") {
+    prodErrors.push("EMBEDDING_PROVIDER=mock is not allowed in production");
+  }
+  if (/change-me/i.test(data.JWT_SECRET) || data.JWT_SECRET.length < 32) {
+    prodErrors.push("JWT_SECRET must be a strong secret (not a placeholder) in production");
+  }
+  if (prodErrors.length > 0) {
+    console.error("Invalid production environment:");
+    for (const msg of prodErrors) console.error(`  - ${msg}`);
     process.exit(1);
   }
 }

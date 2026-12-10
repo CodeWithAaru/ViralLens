@@ -27,8 +27,8 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<DocumentStatus | "ALL">("ALL");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     try {
       const data = await documentsApi.list();
       setDocuments(data.documents);
@@ -37,7 +37,7 @@ export default function DocumentsPage() {
       setError(err instanceof ApiError ? err.message : "Failed to load documents");
       setDocuments([]);
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, []);
 
@@ -50,7 +50,7 @@ export default function DocumentsPage() {
       (d) => d.status === "PENDING" || d.status === "PROCESSING",
     );
     if (!hasPending) return;
-    const timer = setInterval(() => void load(), 3000);
+    const timer = setInterval(() => void load({ silent: true }), 3000);
     return () => clearInterval(timer);
   }, [documents, load]);
 

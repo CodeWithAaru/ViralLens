@@ -16,13 +16,22 @@ type Props = {
 export function DocumentViewer({ document, page, chunkId }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [loading, setLoading] = useState(true);
+  const [rendering, setRendering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [pdfBytes, setPdfBytes] = useState<ArrayBuffer | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [source, setSource] = useState<AnswerSource | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const targetPage = page && page > 0 ? page : 1;
+
+  const isPdf =
+    document.mimeType === "application/pdf" ||
+    document.filename.toLowerCase().endsWith(".pdf");
+  const isText =
+    document.mimeType.startsWith("text/") ||
+    Boolean(document.filename.match(/\.(txt|md|markdown)$/i));
 
   useEffect(() => {
     if (chunkId) {
@@ -32,6 +41,7 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
     }
   }, [chunkId]);
 
+  // Fetch file bytes first; do not paint PDF until canvas is mounted.
   useEffect(() => {
     let cancelled = false;
     let url: string | null = null;
@@ -40,6 +50,8 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
       setLoading(true);
       setError(null);
       setTextContent(null);
+      setPdfBytes(null);
+      setPageCount(null);
       try {
         const blob = await documentsApi.getFile(document.id);
         if (cancelled) return;
@@ -48,23 +60,8 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
 
         const mime = document.mimeType || blob.type;
         if (mime === "application/pdf" || document.filename.toLowerCase().endsWith(".pdf")) {
-          const pdfjs = await import("pdfjs-dist");
-          pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
-
           const data = await blob.arrayBuffer();
-          const pdf = await pdfjs.getDocument({ data }).promise;
-          if (cancelled) return;
-          setPageCount(pdf.numPages);
-          const pageNum = Math.min(Math.max(1, targetPage), pdf.numPages);
-          const pdfPage = await pdf.getPage(pageNum);
-          const viewport = pdfPage.getViewport({ scale: 1.25 });
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          const context = canvas.getContext("2d");
-          if (!context) return;
-          canvas.height = viewport.height;
-          canvas.width = viewport.width;
-          await pdfPage.render({ canvasContext: context, viewport }).promise;
+          if (!cancelled) setPdfBytes(data);
         } else if (
           mime.startsWith("text/") ||
           document.filename.match(/\.(txt|md|markdown)$/i)
@@ -87,34 +84,76 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [document.id, document.filename, document.mimeType, targetPage, reloadKey]);
+  }, [document.id, document.filename, document.mimeType, reloadKey]);
 
-  const isPdf =
-    document.mimeType === "application/pdf" ||
-    document.filename.toLowerCase().endsWith(".pdf");
-  const isText =
-    document.mimeType.startsWith("text/") ||
-    Boolean(document.filename.match(/\.(txt|md|markdown)$/i));
+  // Paint PDF after canvas is in the DOM (loading is false).
+  useEffect(() => {
+    if (!pdfBytes || loading || error) return;
+
+    let cancelled = false;
+
+    async function paint() {
+      setRendering(true);
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+
+        const pdf = await pdfjs.getDocument({ data: pdfBytes!.slice(0) }).promise;
+        if (cancelled) return;
+        setPageCount(pdf.numPages);
+        const pageNum = Math.min(Math.max(1, targetPage), pdf.numPages);
+        const pdfPage = await pdf.getPage(pageNum);
+        const viewport = pdfPage.getViewport({ scale: 1.25 });
+
+        // Wait a frame so the canvas ref is attached after mount.
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) return;
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+        await pdfPage.render({ canvasContext: context, viewport }).promise;
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to render PDF");
+        }
+      } finally {
+        if (!cancelled) setRendering(false);
+      }
+    }
+
+    void paint();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfBytes, loading, error, targetPage]);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <div className="min-h-[24rem] overflow-hidden rounded-xl border border-ink-900/10 bg-white">
-        {loading && (
-          <div className="flex h-64 items-center justify-center gap-2 text-ink-600">
+      <div className="relative min-h-[24rem] overflow-hidden rounded-xl border border-ink-900/10 bg-white">
+        {(loading || rendering) && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-white/80 text-ink-600">
             <Spinner />
-            Loading preview…
+            {loading ? "Loading preview…" : "Rendering page…"}
           </div>
         )}
         {error && (
           <div className="space-y-3 p-4">
             <Alert>{error}</Alert>
-            <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                setReloadKey((k) => k + 1);
+              }}
+            >
               Retry preview
             </Button>
           </div>
         )}
-        {!loading && !error && isPdf && (
-          <div className="overflow-auto p-4">
+        {!error && isPdf && (
+          <div className={`overflow-auto p-4 ${loading && !pdfBytes ? "invisible" : ""}`}>
             <p className="mb-3 text-xs text-ink-500">
               Showing page {Math.min(targetPage, pageCount ?? targetPage)}
               {pageCount != null ? ` of ${pageCount}` : ""}

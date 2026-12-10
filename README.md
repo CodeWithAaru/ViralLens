@@ -1,185 +1,136 @@
 # ViralLens
 
-Private document intelligence platform. Upload documents, index their content, and ask grounded questions — with answers backed by retrieved excerpts from your own files.
+Private document intelligence: upload your files, index them, and ask questions grounded in retrieved excerpts — not free-form model invention.
+
+## Features
+
+- JWT signup/login with token-version logout invalidation
+- Upload PDF, DOCX, TXT, Markdown; ownership-scoped list/detail/download/delete
+- Async ingestion (extract → chunk → embed → READY/FAILED) with version promote-on-READY
+- Hybrid retrieval (pgvector + keyword) with RRF fusion and evidence-gated answers
+- Chat sessions with citations that deep-link into the document viewer
+- Local disk storage by default; production refuses mock LLM/embeddings and placeholder JWT secrets
 
 ## Architecture
 
-```
-ViralLens-Chat/
-├── backend/          Express + TypeScript API (Prisma, pgvector, JWT auth)
-├── frontend/         Next.js + TypeScript + Tailwind UI
-└── docker-compose.yml  PostgreSQL 16 with pgvector
+```mermaid
+flowchart LR
+  UI[Next.js UI] -->|JWT Bearer| API[Express API]
+  API --> PG[(PostgreSQL + pgvector)]
+  API --> FS[Local file storage]
+  API --> LLM[LLM provider]
+  API --> EMB[Embedding provider]
+  UI -->|file bytes| Viewer[PDF / text viewer]
 ```
 
-| Layer | Stack |
+| Layer | Choice |
 | --- | --- |
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS |
-| Backend | Node.js, Express, TypeScript |
-| Database | PostgreSQL + pgvector |
-| ORM | Prisma |
-| Auth | JWT (Bearer tokens) with logout/token-version invalidation |
-| Storage | Local disk (dev) with S3-compatible driver abstraction |
-| AI | Configurable LLM + embedding providers; RAG pipeline with batched retries + pgvector HNSW |
+| Frontend | Next.js App Router, TypeScript, Tailwind |
+| Backend | Express, TypeScript |
+| Data | PostgreSQL 16 + pgvector (HNSW), Prisma |
+| Auth | JWT + bcrypt; `tokenVersion` revoke on logout |
+| Storage | Local filesystem (`STORAGE_DRIVER=local`) |
+| AI | Pluggable LLM/embeddings; `mock` for local only |
 
-## Prerequisites
+### Database design (high level)
 
-- Node.js 20+
-- Docker / Docker Compose
-- npm 10+
+- `User` — credentials + `tokenVersion`
+- `Document` / `DocumentVersion` — current version pointer; chunks hang off versions
+- `DocumentChunk` — text + `vector` embedding + page/offset metadata
+- `ChatSession` / `ChatMessage` — scoped to user; optional document filter
+- Soft/hard deletion paths remove owned rows and storage keys (orphan retry for files)
 
-## Quick start
+### RAG workflow
 
-### 1. Start PostgreSQL (with pgvector)
+1. Upload → PENDING → extract text → chunk → batch embed → READY (or FAILED)
+2. Ask → embed query → hybrid retrieve (owned + current version) → evidence gate
+3. Structured answer with citations (`chunkId`, page, excerpt); insufficient evidence → explicit no-answer
+
+### Security architecture
+
+- All document/chat routes require auth and bind `userId`
+- Cross-user IDs return 404 (no existence leak)
+- File downloads ownership-checked
+- Production env refuses `LLM_PROVIDER=mock`, `EMBEDDING_PROVIDER=mock`, and weak/`change-me` `JWT_SECRET`
+- CORS from configured origins; Helmet + rate limits on auth
+
+## Local setup
+
+**Prerequisites:** Node.js 20+, Docker Compose, npm.
 
 ```bash
-docker compose up -d
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+# Local: mock LLM/embeddings OK. Change JWT_SECRET before any shared deploy.
+
+npm install --prefix backend
+npm install --prefix frontend
+npm install                 # root: concurrently for npm run dev
+
+npm run setup               # docker compose up → wait Postgres → migrate deploy
+npm run dev                 # API :4000 + UI :3000
 ```
 
-### 2. Backend
+Then register at `/register`, upload at `/documents/upload`, chat at `/chat`.
+
+- API health: `GET http://localhost:4000/health`
+- Ready: `GET http://localhost:4000/ready`
+- Deploy notes: [docs/DEPLOY.md](docs/DEPLOY.md)
+
+Compose starts **Postgres only**. Optional production images: `backend/Dockerfile`, `frontend/Dockerfile`.
+
+## Environment variables
+
+See `backend/.env.example` and `frontend/.env.example`. Highlights:
+
+| Variable | Notes |
+| --- | --- |
+| `DATABASE_URL` | Postgres with `vector` extension |
+| `JWT_SECRET` | ≥32 chars; no `change-me` in production |
+| `LLM_*` / `EMBEDDING_*` | Real providers in production; mock local-only |
+| `STORAGE_DRIVER` | `local` only — `s3` fails fast (not implemented) |
+| `OCR_PROVIDER` | `none` only — scanned PDFs → `OCR_REQUIRED` |
+| `NEXT_PUBLIC_API_URL` | Browser API base (no trailing slash) |
+| `CORS_ORIGIN` | Frontend origin(s), comma-separated |
+
+## API
+
+Authenticated REST surface: auth, documents (upload/list/file/versions/reprocess), chat/ask. Full reference: [docs/API.md](docs/API.md).
+
+## Testing
 
 ```bash
-cd backend
-cp .env.example .env   # already usable defaults for local mock mode
-npm install
-npx prisma migrate deploy
-npm run dev
+npm run db:up && npm run db:migrate
+cd backend && npm run typecheck && npm run lint && npm test
+cd frontend && npm run typecheck && npm run lint
 ```
 
-API listens on [http://localhost:4000](http://localhost:4000).
+Coverage map and caveats (mocked PDF/DOCX ≠ live semantic RAG): [docs/TEST_COVERAGE.md](docs/TEST_COVERAGE.md).
 
-Health checks:
+## Technical trade-offs
 
-- `GET /health` — liveness
-- `GET /ready` — database, storage, LLM, embeddings
+- **pgvector in-process** vs external vector DB — simpler ops; scale limited by Postgres
+- **Mock providers** for zero-key local loop — not production-capable; gated at boot
+- **Local storage** default — no AWS SigV4 yet; intentional fail-fast on `s3`
+- **Promote-on-READY versioning** — failed reindex does not flip current; in-place READY reprocess rejected to protect prior successful version
+- **Evidence-gated answers** — prefer “insufficient” over hallucinated citations
 
-### 3. Frontend
+## Intentionally not implemented
 
-```bash
-cd frontend
-cp .env.example .env.local
-npm install
-npm run dev
-```
+- Real AWS S3 SigV4 uploads
+- Tesseract / cloud OCR for scanned PDFs
+- Streaming chat (SSE/WebSocket)
+- Frontend RTL/unit test suite
+- Multi-tenant orgs / SSO
 
-App listens on [http://localhost:3000](http://localhost:3000).
+## Biggest risks
 
-### 4. Use the product
+1. Mock or misconfigured embeddings in a shared environment → useless retrieval
+2. Embedding dimension mismatch after model change without DB recreate
+3. Scanned PDFs always fail until OCR exists
+4. Local disk loss if volume not persisted
+5. Treating Vitest mocked PDF/retrieval scores as proof of live RAG quality
 
-1. Create an account at `/register`
-2. Open the dashboard at `/dashboard`
-3. Upload a PDF, DOCX, TXT, or Markdown file from `/documents/upload`
-4. Wait until the document status is **ready** (scanned PDFs fail unless OCR is enabled — see docs)
-5. Ask questions in `/chat`
+## Status
 
-Authenticated app routes: `/dashboard`, `/documents`, `/documents/upload`, `/documents/[id]`, `/chat`, `/settings`.
-
-By default the API uses **mock** LLM and embedding providers so you can develop without external API keys. Answers will be heuristic placeholders; retrieval still runs against stored chunk vectors.
-
-## Environment configuration
-
-### Backend (`backend/.env`)
-
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Signing secret (≥ 32 characters) |
-| `STORAGE_DRIVER` | `local` or `s3` |
-| `STORAGE_LOCAL_PATH` | Local private storage root |
-| `S3_*` | Bucket credentials when `STORAGE_DRIVER=s3` |
-| `LLM_PROVIDER` | `mock` \| `openai` \| `anthropic` \| `ollama` |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | LLM settings |
-| `LLM_TIMEOUT_MS` | LLM HTTP timeout (default 30000) |
-| `EMBEDDING_PROVIDER` | `mock` \| `openai` \| `ollama` |
-| `EMBEDDING_*` | Embedding model + dimensions |
-| `CHUNK_SIZE` / `CHUNK_OVERLAP` | Text chunking |
-| `RETRIEVAL_TOP_K` | Max chunks returned to the LLM (default 6) |
-| `RETRIEVAL_SIMILARITY_THRESHOLD` | Min cosine similarity (default 0.25 for mock/dev) |
-| `RETRIEVAL_CURRENT_VERSION_ONLY` | Search only current document versions (default true) |
-| `RETRIEVAL_HYBRID_ENABLED` | Blend keyword FTS with vectors via RRF (default true) |
-| `RETRIEVAL_OVERFETCH` | Over-fetch multiplier before post-process (default 3) |
-| `RETRIEVAL_MAX_PER_DOCUMENT` | Cap chunks per document in context (default 3) |
-| `MAX_UPLOAD_BYTES` | Upload size limit |
-| `ALLOWED_MIME_TYPES` | Comma-separated MIME allow-list |
-
-### Frontend (`frontend/.env.local`)
-
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_API_URL` | Backend base URL (default `http://localhost:4000`) |
-
-### Example: OpenAI-compatible providers
-
-```env
-LLM_PROVIDER=openai
-LLM_API_KEY=sk-...
-LLM_MODEL=gpt-4o-mini
-
-EMBEDDING_PROVIDER=openai
-EMBEDDING_API_KEY=sk-...
-EMBEDDING_MODEL=text-embedding-3-small
-EMBEDDING_DIMENSIONS=1536
-```
-
-### Example: local Ollama
-
-```env
-LLM_PROVIDER=ollama
-LLM_BASE_URL=http://127.0.0.1:11434/v1
-LLM_MODEL=llama3.2
-
-EMBEDDING_PROVIDER=ollama
-EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1
-EMBEDDING_MODEL=nomic-embed-text
-EMBEDDING_DIMENSIONS=768
-```
-
-If you change `EMBEDDING_DIMENSIONS`, recreate the database (or alter the `document_chunks.embedding` column) so the vector size matches.
-
-## API overview
-
-Full endpoint documentation: [docs/API.md](docs/API.md)
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| POST | `/api/auth/register` | No | Create account |
-| POST | `/api/auth/login` | No | Obtain JWT |
-| POST | `/api/auth/logout` | Yes | Invalidate outstanding JWTs |
-| GET | `/api/auth/me` | Yes | Current user |
-| GET/POST/DELETE | `/api/documents` | Yes | List / upload / delete |
-| POST | `/api/documents/:id/reprocess` | Yes | Re-run parsing + embeddings |
-| GET/POST/DELETE | `/api/chat/sessions` | Yes | Chat session CRUD |
-| POST | `/api/chat/ask` | Yes | Ask a question (RAG) |
-
-Upload uses `multipart/form-data` with field name `file` (optional `title`).
-
-## Scripts
-
-**Backend**
-
-- `npm run dev` — watch mode
-- `npm run build` / `npm start` — production
-- `npm run lint` / `npm run format`
-- `npm run db:migrate` — Prisma migrate (dev)
-- `npm run db:studio` — Prisma Studio
-- `npm test` — Auth and ownership test suite
-
-**Frontend**
-
-- `npm run dev` / `npm run build` / `npm start`
-- `npm run lint` / `npm run format`
-
-## Security notes
-
-- Documents are stored privately (local filesystem under `backend/storage`, or a private S3 bucket).
-- JWT secrets must be long and random in production.
-- Set production `CORS_ORIGIN` to your frontend origin(s) only (comma-separated). Helmet security headers are enabled on the API.
-- Rate limits: auth (20/15m), uploads (20/min), ask (30/min), file download (60/min), general API (120/min).
-- Ownership is enforced on every document/chat ID route; retrieval SQL always binds the authenticated `userId`.
-- Provider error bodies are not logged (status only). Authorization headers and secrets are redacted from logs.
-- Document contents are treated as untrusted data in prompts (prompt-injection resistant framing).
-- Document delete removes app-controlled rows and files; see `docs/API.md` retention policy for chat history and external-provider limitations.
-- Never commit real `.env` files or uploaded documents.
-
-## License
-
-Private / proprietary — all rights reserved unless otherwise stated.
+See [docs/STATUS.md](docs/STATUS.md) for completed features, known limitations, remaining accepted gaps, and deployment posture. AI-assisted build notes: [AI_SETUP.md](AI_SETUP.md).

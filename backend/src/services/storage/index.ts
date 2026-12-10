@@ -1,14 +1,19 @@
+import { AppError } from "../../lib/errors";
 import { env } from "../../config/env";
 import { LocalStorageDriver } from "./localStorage";
-import { S3StorageDriver } from "./s3Storage";
 import type { StorageDriver } from "./types";
 
 let storageInstance: StorageDriver | null = null;
 
 export function getStorage(): StorageDriver {
   if (!storageInstance) {
-    storageInstance =
-      env.STORAGE_DRIVER === "s3" ? new S3StorageDriver() : new LocalStorageDriver();
+    if (env.STORAGE_DRIVER === "s3") {
+      throw new AppError(
+        "S3 storage is not implemented (SigV4/SDK required). Use STORAGE_DRIVER=local.",
+        { statusCode: 500, code: "STORAGE_NOT_IMPLEMENTED" },
+      );
+    }
+    storageInstance = new LocalStorageDriver();
   }
   return storageInstance;
 }
