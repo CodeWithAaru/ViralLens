@@ -16,6 +16,7 @@ const filters: Array<{ label: string; value: DocumentStatus | "ALL" }> = [
   { label: "Ready", value: "READY" },
   { label: "Processing", value: "PROCESSING" },
   { label: "Pending", value: "PENDING" },
+  { label: "Partial", value: "PARTIAL" },
   { label: "Failed", value: "FAILED" },
 ];
 

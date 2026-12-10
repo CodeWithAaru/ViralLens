@@ -11,7 +11,7 @@ type Props = {
 
 export function FileDropzone({
   onFile,
-  accept = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown",
+  accept = ".pdf,.txt,.md,.docx,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   disabled,
   busy,
 }: Props) {
@@ -60,7 +60,7 @@ export function FileDropzone({
         {busy ? "Uploading…" : "Drop a document here"}
       </p>
       <p className="mt-2 text-sm text-ink-600">
-        or click to browse · PDF, TXT, or Markdown
+        or click to browse · PDF, DOCX, TXT, or Markdown
       </p>
     </label>
   );

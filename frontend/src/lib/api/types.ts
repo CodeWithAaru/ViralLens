@@ -5,7 +5,7 @@ export type User = {
   createdAt: string;
 };
 
-export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
+export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "PARTIAL" | "FAILED";
 
 export type DocumentItem = {
   id: string;

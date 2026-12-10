@@ -125,6 +125,24 @@ All document routes require auth. Cross-user access returns `404 NOT_FOUND`.
 
 Upload creates a `Document` plus `DocumentVersion` v1. Chunks belong to that version and always store `userId`.
 
+### Ingestion pipeline
+
+Processing runs in `DocumentProcessingService` (not in controllers):
+
+1. Detect type (PDF / DOCX / text) and reject empty/corrupt files
+2. Extract sections with page numbers (PDF), structure (DOCX), and tables where detected
+3. Normalize whitespace without collapsing table rows
+4. Persist chunks with `pageNumber`, `extractionMethod`, `sectionType`, `sectionTitle`
+5. Embed all chunks — status becomes **`READY` only if every chunk is embedded**
+6. Incomplete extraction or partial embeddings → **`PARTIAL`** (never silently `READY`)
+7. Hard failures (empty, corrupt, scanned PDF without OCR) → **`FAILED`**
+
+Supported uploads include PDF, TXT, Markdown, and DOCX.
+
+#### OCR limitation
+
+Scanned / image-only PDFs have no digital text layer. By default `OCR_ENABLED=false` and such files fail with an explicit `OCR_REQUIRED` message. Optional OCR is an extension point (`OCR_ENABLED=true`, `OCR_PROVIDER=tesseract|none`); a real provider must be wired before scanned PDFs can succeed.
+
 ## Chat
 
 | Method | Path | Description |

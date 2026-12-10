@@ -45,13 +45,22 @@ const envSchema = z.object({
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024),
   ALLOWED_MIME_TYPES: z
     .string()
-    .default("application/pdf,text/plain,text/markdown")
+    .default(
+      "application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
     .transform((v) =>
       v
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
     ),
+
+  OCR_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v === "true")
+    .default("false"),
+  OCR_PROVIDER: z.enum(["none", "tesseract"]).default("none"),
 
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
 });

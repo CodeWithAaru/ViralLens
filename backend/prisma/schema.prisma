@@ -32,9 +32,31 @@ enum DocumentStatus {
   PENDING
   PROCESSING
   READY
+  PARTIAL
   FAILED
 
   @@map("document_status")
+}
+
+enum ExtractionMethod {
+  PDF_TEXT
+  DOCX
+  PLAIN_TEXT
+  OCR
+  TABLE
+  LEGACY
+
+  @@map("extraction_method")
+}
+
+enum SectionType {
+  paragraph
+  heading
+  table
+  list
+  unknown
+
+  @@map("section_type")
 }
 
 model Document {
@@ -92,6 +114,10 @@ model DocumentChunk {
   chunkIndex        Int                       @map("chunk_index")
   content           String                    @db.Text
   tokenCount        Int?                      @map("token_count")
+  pageNumber        Int?                      @map("page_number")
+  extractionMethod  ExtractionMethod          @default(LEGACY) @map("extraction_method")
+  sectionType       SectionType?              @map("section_type")
+  sectionTitle      String?                   @map("section_title")
   /// pgvector embedding — written/queried via raw SQL
   embedding         Unsupported("vector")?
   metadata          Json?
@@ -106,6 +132,7 @@ model DocumentChunk {
   @@index([userId])
   @@index([documentId])
   @@index([documentVersionId])
+  @@index([pageNumber])
   @@map("document_chunks")
 }
 

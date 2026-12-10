@@ -6,11 +6,8 @@ import { env } from "../../config/env";
 import { NotFoundError, ValidationError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
 import { prisma } from "../../lib/prisma";
-import { getEmbeddingProvider } from "../ai";
 import { getStorage } from "../storage";
-import { chunkText } from "./chunker";
-import { parseDocument } from "./parser";
-import { upsertChunkEmbedding } from "./vectorStore";
+import { processDocumentVersion } from "./processing";
 
 export const uploadMetaSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -162,80 +159,6 @@ export async function createDocumentFromUpload(options: {
   return shapeDocument(document);
 }
 
-export async function processDocumentVersion(versionId: string): Promise<void> {
-  const version = await prisma.documentVersion.findUnique({
-    where: { id: versionId },
-  });
-  if (!version) return;
-
-  await prisma.documentVersion.update({
-    where: { id: versionId },
-    data: { status: DocumentStatus.PROCESSING, errorMessage: null },
-  });
-
-  try {
-    const storage = getStorage();
-    const buffer = await storage.get(version.storageKey);
-    const parsed = await parseDocument(buffer, version.mimeType, version.filename);
-    const chunks = chunkText(parsed.text);
-
-    if (chunks.length === 0) {
-      throw new ValidationError("No text chunks could be extracted");
-    }
-
-    await prisma.documentChunk.deleteMany({
-      where: { documentVersionId: versionId, userId: version.userId },
-    });
-
-    const created = await prisma.$transaction(
-      chunks.map((chunk) =>
-        prisma.documentChunk.create({
-          data: {
-            userId: version.userId,
-            documentId: version.documentId,
-            documentVersionId: versionId,
-            chunkIndex: chunk.index,
-            content: chunk.content,
-            tokenCount: chunk.tokenCount,
-            metadata: { source: version.filename, versionNumber: version.versionNumber },
-          },
-        }),
-      ),
-    );
-
-    const embedder = getEmbeddingProvider();
-    const batchSize = 16;
-    for (let i = 0; i < created.length; i += batchSize) {
-      const batch = created.slice(i, i + batchSize);
-      const vectors = await embedder.embed(batch.map((c) => c.content));
-      for (let j = 0; j < batch.length; j++) {
-        await upsertChunkEmbedding(batch[j]!.id, vectors[j]!);
-      }
-    }
-
-    await prisma.documentVersion.update({
-      where: { id: versionId },
-      data: {
-        status: DocumentStatus.READY,
-        pageCount: parsed.pageCount ?? null,
-        errorMessage: null,
-      },
-    });
-
-    logger.info(
-      { documentId: version.documentId, versionId, chunks: created.length },
-      "Document version processed",
-    );
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Processing failed";
-    await prisma.documentVersion.update({
-      where: { id: versionId },
-      data: { status: DocumentStatus.FAILED, errorMessage: message },
-    });
-    throw err;
-  }
-}
-
 export async function deleteDocument(userId: string, documentId: string): Promise<void> {
   const document = await prisma.document.findFirst({
     where: { id: documentId, userId },
@@ -250,7 +173,6 @@ export async function deleteDocument(userId: string, documentId: string): Promis
     });
   }
 
-  // Clear current-version pointer before cascade delete to avoid circular FK issues
   await prisma.$transaction([
     prisma.document.update({
       where: { id: documentId },
@@ -273,7 +195,7 @@ export async function reprocessDocument(userId: string, documentId: string) {
   return { id: document.id, status: DocumentStatus.PROCESSING };
 }
 
-/** @deprecated Prefer processDocumentVersion — kept for callers that only have documentId */
+/** Convenience for callers that only have documentId */
 export async function processDocument(documentId: string): Promise<void> {
   const document = await prisma.document.findUnique({
     where: { id: documentId },
@@ -282,3 +204,5 @@ export async function processDocument(documentId: string): Promise<void> {
   if (!document?.currentVersionId) return;
   await processDocumentVersion(document.currentVersionId);
 }
+
+export { processDocumentVersion };

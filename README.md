@@ -67,8 +67,8 @@ App listens on [http://localhost:3000](http://localhost:3000).
 
 1. Create an account at `/register`
 2. Open the dashboard at `/dashboard`
-3. Upload a PDF, TXT, or Markdown file from `/documents/upload`
-4. Wait until the document status is **ready**
+3. Upload a PDF, DOCX, TXT, or Markdown file from `/documents/upload`
+4. Wait until the document status is **ready** (scanned PDFs fail unless OCR is enabled — see docs)
 5. Ask questions in `/chat`
 
 Authenticated app routes: `/dashboard`, `/documents`, `/documents/upload`, `/documents/[id]`, `/chat`, `/settings`.
