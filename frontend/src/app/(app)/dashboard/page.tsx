@@ -19,12 +19,14 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await documentsApi.list();
       setDocuments(data.documents);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load dashboard");
+      setDocuments([]);
     } finally {
       setLoading(false);
     }
@@ -78,9 +80,28 @@ export default function DashboardPage() {
         }
       />
 
-      {error && <Alert className="mb-4">{error}</Alert>}
+      {error && (
+        <Alert className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button variant="secondary" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      )}
 
-      {documents.length === 0 ? (
+      {error && documents.length === 0 ? (
+        <EmptyState
+          title="Could not load dashboard"
+          description="Check your connection and try again."
+          action={
+            <Button variant="accent" onClick={() => void load()}>
+              Retry
+            </Button>
+          }
+        />
+      ) : documents.length === 0 ? (
         <EmptyState
           title="No documents yet"
           description="Upload your first PDF or text file to start asking grounded questions."

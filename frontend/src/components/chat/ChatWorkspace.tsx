@@ -99,7 +99,10 @@ export function ChatWorkspace({ sessionId }: Props) {
         const docs = (data.documents || []).filter((d) => d.status === "READY");
         setReadyDocs(docs);
       })
-      .catch(() => setReadyDocs([]));
+      .catch((err) => {
+        setReadyDocs([]);
+        setError(err instanceof ApiError ? err.message : "Failed to load ready documents");
+      });
   }, [loadSessions]);
 
   useEffect(() => {
@@ -173,10 +176,15 @@ export function ChatWorkspace({ sessionId }: Props) {
 
       router.replace(`/chat/${result.sessionId}${scopeQuery}`);
       await loadSessions();
-      // Keep atomic local state; soft-refresh history without wiping sources
-      void chatApi.getSession(result.sessionId).then((data) => {
-        setMessages(data.session.messages || []);
-      });
+      // Soft-refresh history; keep optimistic answer if refresh fails
+      void chatApi
+        .getSession(result.sessionId)
+        .then((data) => {
+          setMessages(data.session.messages || []);
+        })
+        .catch(() => {
+          /* keep local synchronized ask response */
+        });
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
       setError(err instanceof ApiError ? err.message : "Question failed");

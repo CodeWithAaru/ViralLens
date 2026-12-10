@@ -5,8 +5,6 @@ import "./helpers/prismaMock";
 import { prismaMock } from "./helpers/prismaMock";
 
 vi.mock("../src/services/documents/vectorStore", () => ({
-  ensureVectorSetup: vi.fn(),
-  searchSimilarChunks: vi.fn().mockResolvedValue([]),
   upsertChunkEmbedding: vi.fn(),
 }));
 
@@ -131,5 +129,27 @@ describe("Ownership enforcement", () => {
         where: { userId: userA.id },
       }),
     );
+  });
+
+  it("rejects unauthenticated document file downloads", async () => {
+    const res = await request(app).get(
+      "/api/documents/dddddddd-dddd-dddd-dddd-dddddddddddd/file",
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("returns 404 for cross-user document file downloads", async () => {
+    prismaMock.document.findUnique.mockResolvedValueOnce({
+      id: "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      userId: userB.id,
+      title: "Secret",
+      currentVersionId: "vvvvvvvv-vvvv-vvvv-vvvv-vvvvvvvvvvvv",
+    });
+
+    const res = await request(app)
+      .get("/api/documents/dddddddd-dddd-dddd-dddd-dddddddddddd/file")
+      .set("Authorization", authHeader(userA));
+
+    expect(res.status).toBe(404);
   });
 });

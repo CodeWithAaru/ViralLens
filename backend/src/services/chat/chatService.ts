@@ -295,25 +295,20 @@ export async function askQuestion(
     });
 
     const llm = (deps.getLlm ?? getLlmProvider)();
-    let raw: string;
-    try {
-      raw = await llm.complete({
-        messages: [
-          { role: "system", content: buildAnswerSystemPrompt(sources) },
-          ...history
-            .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
-            .map((m) => ({
-              role: (m.role === "USER" ? "user" : "assistant") as "user" | "assistant",
-              content: m.content,
-            })),
-        ],
-        temperature: 0.2,
-        maxTokens: 1200,
-      });
-    } catch (err) {
-      // USER message already saved; surface provider error without inventing an answer
-      throw err;
-    }
+    // USER message already saved; provider errors surface without inventing an answer
+    const raw = await llm.complete({
+      messages: [
+        { role: "system", content: buildAnswerSystemPrompt(sources) },
+        ...history
+          .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
+          .map((m) => ({
+            role: (m.role === "USER" ? "user" : "assistant") as "user" | "assistant",
+            content: m.content,
+          })),
+      ],
+      temperature: 0.2,
+      maxTokens: 1200,
+    });
 
     try {
       const parsed = parseLlmAnswer(raw);

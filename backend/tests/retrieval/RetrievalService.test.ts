@@ -150,6 +150,39 @@ describe("post-process quality", () => {
   });
 });
 
+describe("version isolation and user binding", () => {
+  it("never returns chunks from a non-current version when filtering is on", async () => {
+    const currentVer = "ver-current";
+    const result = await retrieve(
+      {
+        userId: "user-a",
+        question: "policy",
+        hybrid: false,
+        currentVersionOnly: true,
+        similarityThreshold: 0.2,
+        topK: 5,
+      },
+      {
+        embedQuestion: async () => [0.1],
+        queryVectors: async (args) => {
+          expect(args.currentVersionOnly).toBe(true);
+          expect(args.userId).toBe("user-a");
+          // Simulate DB already filtered — only current version rows
+          return [
+            hit({
+              chunkId: "curr",
+              content: "current version text",
+              distance: 0.1,
+              documentVersionId: currentVer,
+            }),
+          ];
+        },
+      },
+    );
+    expect(result.chunks.every((c) => c.documentVersionId === currentVer)).toBe(true);
+  });
+});
+
 describe("hybrid RRF", () => {
   it("merges vector and keyword rankings", () => {
     const vector = [

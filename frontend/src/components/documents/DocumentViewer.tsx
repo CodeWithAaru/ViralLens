@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { ApiError, documentsApi, type AnswerSource, type DocumentItem } from "@/lib/api";
 import { loadSourceForViewer } from "@/lib/sourceStorage";
@@ -20,6 +21,7 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [source, setSource] = useState<AnswerSource | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const targetPage = page && page > 0 ? page : 1;
 
   useEffect(() => {
@@ -85,7 +87,7 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [document.id, document.filename, document.mimeType, targetPage]);
+  }, [document.id, document.filename, document.mimeType, targetPage, reloadKey]);
 
   const isPdf =
     document.mimeType === "application/pdf" ||
@@ -104,8 +106,11 @@ export function DocumentViewer({ document, page, chunkId }: Props) {
           </div>
         )}
         {error && (
-          <div className="p-4">
+          <div className="space-y-3 p-4">
             <Alert>{error}</Alert>
+            <Button variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+              Retry preview
+            </Button>
           </div>
         )}
         {!loading && !error && isPdf && (

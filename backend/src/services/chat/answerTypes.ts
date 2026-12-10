@@ -59,7 +59,11 @@ export interface AskResponse {
     role: string;
     content: string;
     createdAt: Date;
+    evidenceQuality?: EvidenceQuality;
+    evidenceQualityLabel?: string;
+    interpretationNote?: string;
     citations?: AskResponse["sources"];
+    sources?: AskResponse["sources"];
   };
 }
 

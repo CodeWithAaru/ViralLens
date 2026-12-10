@@ -6,8 +6,6 @@ import "./helpers/prismaMock";
 import { prismaMock } from "./helpers/prismaMock";
 
 vi.mock("../src/services/documents/vectorStore", () => ({
-  ensureVectorSetup: vi.fn(),
-  searchSimilarChunks: vi.fn().mockResolvedValue([]),
   upsertChunkEmbedding: vi.fn(),
 }));
 
@@ -128,6 +126,27 @@ describe("Authentication API", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("rejects unknown email login", async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+
+    const res = await request(app).post("/api/auth/login").send({
+      email: "nobody@example.com",
+      password: "password123",
+    });
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("rejects invalid signup payloads", async () => {
+    const res = await request(app).post("/api/auth/register").send({
+      email: "not-an-email",
+      password: "short",
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("VALIDATION_ERROR");
   });
 
   it("requires auth for /me", async () => {

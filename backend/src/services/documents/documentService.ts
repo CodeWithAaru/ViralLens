@@ -385,6 +385,11 @@ export async function deleteDocument(
     if (!ok) pending = true;
   }
 
+  logger.info(
+    { documentId, userId, storageKeys: storageKeys.length, storageCleanup: pending ? "pending" : "complete" },
+    "Document deleted",
+  );
+
   return { storageCleanup: pending ? "pending" : "complete" };
 }
 

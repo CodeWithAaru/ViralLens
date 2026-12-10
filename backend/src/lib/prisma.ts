@@ -20,7 +20,9 @@ if (env.isDev) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (prisma as any).$on("query", (e: { query: string; duration: number }) => {
     if (e.duration > 200) {
-      logger.debug({ durationMs: e.duration, query: e.query }, "Slow query");
+      // Never log full SQL — may contain document/chunk content
+      const op = e.query.trim().split(/\s+/)[0]?.toUpperCase() ?? "QUERY";
+      logger.debug({ durationMs: e.duration, operation: op }, "Slow query");
     }
   });
 }

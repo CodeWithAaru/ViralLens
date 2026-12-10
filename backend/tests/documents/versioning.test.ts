@@ -167,6 +167,91 @@ describe("document versioning service", () => {
       expect.objectContaining({ userId, documentId }),
     );
   });
+
+  it("verifies deletion clears scoped chats and document row", async () => {
+    const { deleteDocument } = await import(
+      "../../src/services/documents/documentService"
+    );
+
+    prismaMock.document.findFirst.mockResolvedValue({
+      id: documentId,
+      userId,
+      versions: [{ storageKey: "k1" }, { storageKey: "k2" }],
+    });
+    prismaMock.chatSession.deleteMany.mockResolvedValue({ count: 1 });
+    prismaMock.document.update.mockResolvedValue({});
+    prismaMock.document.delete.mockResolvedValue({});
+
+    await deleteDocument(userId, documentId);
+
+    expect(prismaMock.chatSession.deleteMany).toHaveBeenCalledWith({
+      where: { documentId, userId },
+    });
+    expect(prismaMock.document.delete).toHaveBeenCalledWith({ where: { id: documentId } });
+  });
+
+  it("does not promote currentVersionId when processing ends FAILED", async () => {
+    // Simulate promote helper path: only READY newest versions promote
+    const { maybePromoteVersionOnReady } = await import(
+      "../../src/services/documents/documentService"
+    );
+
+    prismaMock.documentVersion.findUnique.mockResolvedValue({
+      id: v2Id,
+      documentId,
+      userId,
+      versionNumber: 2,
+      status: "FAILED",
+    });
+
+    await maybePromoteVersionOnReady(v2Id);
+    expect(prismaMock.document.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("duplicate uploads", () => {
+  it("creates a new document for each upload of the same bytes", async () => {
+    const { createDocumentFromUpload } = await import(
+      "../../src/services/documents/documentService"
+    );
+
+    const file = {
+      originalname: "same.pdf",
+      mimetype: "application/pdf",
+      size: 20,
+      buffer: Buffer.from("%PDF-1.4 same-bytes"),
+    } as Express.Multer.File;
+
+    prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => unknown) => {
+      prismaMock.document.create.mockResolvedValue({ id: "doc-new" });
+      prismaMock.documentVersion.create.mockResolvedValue({});
+      prismaMock.document.update.mockResolvedValue({
+        id: "doc-new",
+        title: "same",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        currentVersion: {
+          id: "ver-new",
+          versionNumber: 1,
+          filename: "same.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 20,
+          status: "PENDING",
+          pageCount: null,
+          errorMessage: null,
+        },
+        _count: { chunks: 0 },
+      });
+      return fn(prismaMock);
+    });
+
+    const first = await createDocumentFromUpload({ userId, file });
+    const second = await createDocumentFromUpload({ userId, file });
+    expect(first.id).toBeTruthy();
+    expect(second.id).toBeTruthy();
+    // Product does not dedupe by content hash — each call creates a document
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("retrieval current-version filter", () => {

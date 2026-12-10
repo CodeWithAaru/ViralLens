@@ -28,12 +28,14 @@ export default function DocumentsPage() {
   const [status, setStatus] = useState<DocumentStatus | "ALL">("ALL");
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await documentsApi.list();
       setDocuments(data.documents);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load documents");
+      setDocuments([]);
     } finally {
       setLoading(false);
     }
@@ -100,7 +102,16 @@ export default function DocumentsPage() {
         }
       />
 
-      {error && <Alert className="mb-4">{error}</Alert>}
+      {error && (
+        <Alert className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button variant="secondary" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      )}
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex-1">
@@ -124,7 +135,17 @@ export default function DocumentsPage() {
         </div>
       </div>
 
-      {documents.length === 0 ? (
+      {error && documents.length === 0 ? (
+        <EmptyState
+          title="Could not load documents"
+          description="Check your connection and try again."
+          action={
+            <Button variant="accent" onClick={() => void load()}>
+              Retry
+            </Button>
+          }
+        />
+      ) : documents.length === 0 ? (
         <EmptyState
           title="Your library is empty"
           description="Upload a PDF, TXT, or Markdown file to get started."
