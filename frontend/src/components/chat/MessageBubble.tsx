@@ -1,9 +1,11 @@
-import type { Citation, Message } from "@/lib/api";
+import type { AnswerSource, Citation, Message } from "@/lib/api";
 import { CitationCard } from "./CitationCard";
 
 export function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "USER";
-  const citations = (message.citations || []) as Citation[];
+  const sources = (message.sources || message.citations || []) as Array<
+    AnswerSource | Citation
+  >;
 
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
@@ -15,11 +17,11 @@ export function MessageBubble({ message }: { message: Message }) {
         }`}
       >
         <p className="whitespace-pre-wrap">{message.content}</p>
-        {!isUser && citations.length > 0 && (
+        {!isUser && sources.length > 0 && (
           <div className="mt-3 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-ink-500">Sources</p>
-            {citations.map((citation) => (
-              <CitationCard key={`${citation.chunkId}-${citation.chunkIndex}`} citation={citation} />
+            {sources.map((source) => (
+              <CitationCard key={source.chunkId} citation={source} />
             ))}
           </div>
         )}

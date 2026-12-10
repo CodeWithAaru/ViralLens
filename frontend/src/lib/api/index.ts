@@ -3,11 +3,15 @@ export { authApi } from "./auth";
 export { documentsApi } from "./documents";
 export { chatApi } from "./chat";
 export type {
+  AnswerSource,
+  AskResponse,
   AuthResponse,
   ChatSession,
   Citation,
   DocumentItem,
   DocumentStatus,
+  EvidenceQuality,
   Message,
+  StructuredAnswer,
   User,
 } from "./types";

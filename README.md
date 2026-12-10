@@ -88,6 +88,7 @@ By default the API uses **mock** LLM and embedding providers so you can develop 
 | `S3_*` | Bucket credentials when `STORAGE_DRIVER=s3` |
 | `LLM_PROVIDER` | `mock` \| `openai` \| `anthropic` \| `ollama` |
 | `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | LLM settings |
+| `LLM_TIMEOUT_MS` | LLM HTTP timeout (default 30000) |
 | `EMBEDDING_PROVIDER` | `mock` \| `openai` \| `ollama` |
 | `EMBEDDING_*` | Embedding model + dimensions |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | Text chunking |

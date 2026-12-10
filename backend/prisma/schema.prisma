@@ -185,6 +185,8 @@ model DocumentSourceReference {
   documentId        String          @map("document_id") @db.Uuid
   documentVersionId String          @map("document_version_id") @db.Uuid
   excerpt           String          @db.Text
+  pageNumber        Int?            @map("page_number")
+  evidenceQuality   String?         @map("evidence_quality")
   score             Float?
   createdAt         DateTime        @default(now()) @map("created_at")
 

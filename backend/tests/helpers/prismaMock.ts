@@ -34,6 +34,7 @@ export const prismaMock = {
   chatMessage: {
     create: vi.fn(),
     findMany: vi.fn(),
+    count: vi.fn(),
   },
   $transaction: vi.fn(async (arg: unknown) => {
     if (typeof arg === "function") {

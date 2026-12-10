@@ -1,12 +1,19 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Spinner } from "@/components/ui/Spinner";
-import { ApiError, chatApi, documentsApi, type ChatSession, type Message } from "@/lib/api";
+import {
+  ApiError,
+  chatApi,
+  documentsApi,
+  type ChatSession,
+  type DocumentItem,
+  type Message,
+} from "@/lib/api";
 import { ChatComposer } from "./ChatComposer";
 import { MessageBubble } from "./MessageBubble";
 import { SessionList } from "./SessionList";
@@ -18,15 +25,34 @@ type Props = {
 export function ChatWorkspace({ sessionId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const documentId = searchParams.get("documentId") || undefined;
+  const documentIdParam = searchParams.get("documentId") || undefined;
+  const documentIdsParam = searchParams.get("documentIds");
+
+  const initialSelected = useMemo(() => {
+    if (documentIdsParam) {
+      return documentIdsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    return documentIdParam ? [documentIdParam] : [];
+  }, [documentIdParam, documentIdsParam]);
 
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [documentTitle, setDocumentTitle] = useState<string | null>(null);
+  const [readyDocs, setReadyDocs] = useState<DocumentItem[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialSelected);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedIds(initialSelected);
+  }, [initialSelected]);
+
+  const scopeQuery = useMemo(() => {
+    if (selectedIds.length === 0) return "";
+    if (selectedIds.length === 1) return `?documentId=${selectedIds[0]}`;
+    return `?documentIds=${selectedIds.join(",")}`;
+  }, [selectedIds]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -55,18 +81,14 @@ export function ChatWorkspace({ sessionId }: Props) {
 
   useEffect(() => {
     void loadSessions();
-  }, [loadSessions]);
-
-  useEffect(() => {
-    if (!documentId) {
-      setDocumentTitle(null);
-      return;
-    }
     void documentsApi
-      .get(documentId)
-      .then((data) => setDocumentTitle(data.document.title))
-      .catch(() => setDocumentTitle(null));
-  }, [documentId]);
+      .list()
+      .then((data) => {
+        const docs = (data.documents || []).filter((d) => d.status === "READY");
+        setReadyDocs(docs);
+      })
+      .catch(() => setReadyDocs([]));
+  }, [loadSessions]);
 
   useEffect(() => {
     if (sessionId) {
@@ -75,6 +97,12 @@ export function ChatWorkspace({ sessionId }: Props) {
       setMessages([]);
     }
   }, [sessionId, loadSession]);
+
+  function toggleDocument(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
 
   async function handleAsk(question: string) {
     setAsking(true);
@@ -91,9 +119,9 @@ export function ChatWorkspace({ sessionId }: Props) {
       const result = await chatApi.ask({
         question,
         sessionId,
-        documentId,
+        documentIds: selectedIds.length ? selectedIds : undefined,
       });
-      router.replace(`/chat/${result.sessionId}${documentId ? `?documentId=${documentId}` : ""}`);
+      router.replace(`/chat/${result.sessionId}${scopeQuery}`);
       await loadSessions();
       await loadSession(result.sessionId);
     } catch (err) {
@@ -108,7 +136,7 @@ export function ChatWorkspace({ sessionId }: Props) {
     try {
       await chatApi.deleteSession(id);
       if (sessionId === id) {
-        router.push(documentId ? `/chat?documentId=${documentId}` : "/chat");
+        router.push(`/chat${scopeQuery}`);
         setMessages([]);
       }
       await loadSessions();
@@ -116,6 +144,13 @@ export function ChatWorkspace({ sessionId }: Props) {
       setError(err instanceof ApiError ? err.message : "Failed to delete session");
     }
   }
+
+  const scopeLabel =
+    selectedIds.length === 0
+      ? "Searching across all ready documents"
+      : selectedIds.length === 1
+        ? `Scoped to 1 selected document`
+        : `Scoped to ${selectedIds.length} selected documents`;
 
   return (
     <div className="grid h-[calc(100vh-8.5rem)] gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -129,11 +164,9 @@ export function ChatWorkspace({ sessionId }: Props) {
           <SessionList
             sessions={sessions}
             activeId={sessionId || null}
-            onSelect={(id) =>
-              router.push(`/chat/${id}${documentId ? `?documentId=${documentId}` : ""}`)
-            }
+            onSelect={(id) => router.push(`/chat/${id}${scopeQuery}`)}
             onDelete={(id) => void handleDelete(id)}
-            onNew={() => router.push(documentId ? `/chat?documentId=${documentId}` : "/chat")}
+            onNew={() => router.push(`/chat${scopeQuery}`)}
           />
         )}
       </Card>
@@ -141,11 +174,32 @@ export function ChatWorkspace({ sessionId }: Props) {
       <Card className="flex min-h-[28rem] flex-col overflow-hidden">
         <div className="border-b border-ink-900/10 px-5 py-4">
           <h2 className="font-display text-lg text-ink-950">Ask</h2>
-          <p className="text-sm text-ink-600">
-            {documentTitle
-              ? `Scoped to “${documentTitle}”`
-              : "Searching across all ready documents"}
-          </p>
+          <p className="text-sm text-ink-600">{scopeLabel}</p>
+          {readyDocs.length > 0 && (
+            <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+              {readyDocs.map((doc) => {
+                const checked = selectedIds.includes(doc.id);
+                return (
+                  <label
+                    key={doc.id}
+                    className={`cursor-pointer rounded-md border px-2 py-1 text-xs ${
+                      checked
+                        ? "border-ink-900 bg-ink-950 text-paper"
+                        : "border-ink-900/15 bg-paper-muted text-ink-700"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={checked}
+                      onChange={() => toggleDocument(doc.id)}
+                    />
+                    {doc.title}
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">

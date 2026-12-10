@@ -33,6 +33,7 @@ const envSchema = z.object({
   LLM_API_KEY: z.string().optional().default(""),
   LLM_BASE_URL: z.string().optional().default(""),
   LLM_MODEL: z.string().default("gpt-4o-mini"),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
 
   EMBEDDING_PROVIDER: z.enum(["openai", "ollama", "mock"]).default("mock"),
   EMBEDDING_API_KEY: z.string().optional().default(""),

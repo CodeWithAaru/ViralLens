@@ -173,12 +173,46 @@ Scanned / image-only PDFs have no digital text layer. By default `OCR_ENABLED=fa
 ```json
 {
   "question": "What does section 2 say?",
+  "documentIds": ["optional-uuid", "optional-uuid"],
   "documentId": "optional-uuid",
   "sessionId": "optional-uuid"
 }
 ```
 
-Retrieval and writes are scoped by authenticated `userId` (never from the client body). Assistant answers persist `DocumentSourceReference` rows (not client-supplied citations). Citations may include page number and section title when present on the chunk.
+`documentIds` scopes retrieval to selected documents (merged with optional singular `documentId`). Omit both to search all of the user’s ready current-version documents.
+
+Retrieval and writes are scoped by authenticated `userId` (never from the client body). Document excerpt text is treated as untrusted data. If no usable evidence is retrieved, the API returns an **INSUFFICIENT** answer without calling the LLM.
+
+#### Response
+
+```json
+{
+  "sessionId": "uuid",
+  "answer": {
+    "text": "…",
+    "evidenceQuality": "STRONG|MODERATE|WEAK|INSUFFICIENT",
+    "evidenceQualityLabel": "Strong supporting evidence",
+    "interpretationNote": "optional distinction of evidence vs interpretation"
+  },
+  "sources": [
+    {
+      "documentId": "uuid",
+      "documentTitle": "Handbook",
+      "pageNumber": 3,
+      "supportingText": "…",
+      "sectionTitle": "Leave",
+      "chunkId": "uuid",
+      "evidenceQuality": "STRONG",
+      "evidenceQualityLabel": "Strong supporting evidence"
+    }
+  ],
+  "message": { "id": "uuid", "role": "ASSISTANT", "content": "…", "createdAt": "…", "citations": [] }
+}
+```
+
+Evidence quality is a **descriptive label**, not a calibrated confidence score. Numerical retrieval similarity is not returned as confidence.
+
+Provider failures: `502 LLM_ERROR` / `LLM_UNAVAILABLE` / `LLM_EMPTY_RESPONSE`, `504 LLM_TIMEOUT` (`LLM_TIMEOUT_MS`).
 
 ## Health
 

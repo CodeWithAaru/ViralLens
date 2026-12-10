@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { ChatSession, Citation, Message } from "./types";
+import type { AskResponse, ChatSession } from "./types";
 
 export const chatApi = {
   listSessions() {
@@ -21,12 +21,13 @@ export const chatApi = {
     return apiRequest<void>(`/api/chat/sessions/${id}`, { method: "DELETE" });
   },
 
-  ask(input: { question: string; documentId?: string; sessionId?: string }) {
-    return apiRequest<{
-      sessionId: string;
-      message: Message;
-      citations: Citation[];
-    }>("/api/chat/ask", {
+  ask(input: {
+    question: string;
+    documentIds?: string[];
+    documentId?: string;
+    sessionId?: string;
+  }) {
+    return apiRequest<AskResponse>("/api/chat/ask", {
       method: "POST",
       json: input,
     });

@@ -23,15 +23,30 @@ export type DocumentItem = {
   _count?: { chunks: number };
 };
 
-export type Citation = {
-  chunkId: string;
+export type EvidenceQuality = "STRONG" | "MODERATE" | "WEAK" | "INSUFFICIENT";
+
+export type AnswerSource = {
   documentId: string;
-  documentVersionId?: string;
   documentTitle: string;
-  chunkIndex: number;
-  pageNumber?: number | null;
-  excerpt: string;
-  score: number;
+  pageNumber: number | null;
+  supportingText: string;
+  sectionTitle?: string | null;
+  chunkId: string;
+  evidenceQuality: EvidenceQuality;
+  evidenceQualityLabel: string;
+};
+
+/** @deprecated Prefer AnswerSource — kept as alias for message citation lists */
+export type Citation = AnswerSource & {
+  chunkIndex?: number;
+  documentVersionId?: string;
+};
+
+export type StructuredAnswer = {
+  text: string;
+  evidenceQuality: EvidenceQuality;
+  evidenceQualityLabel: string;
+  interpretationNote?: string;
 };
 
 export type Message = {
@@ -39,6 +54,7 @@ export type Message = {
   role: "USER" | "ASSISTANT" | "SYSTEM";
   content: string;
   citations?: Citation[] | null;
+  sources?: AnswerSource[] | null;
   createdAt: string;
 };
 
@@ -50,6 +66,13 @@ export type ChatSession = {
   updatedAt: string;
   document?: { id: string; title: string; status?: string | null } | null;
   messages?: Message[];
+};
+
+export type AskResponse = {
+  sessionId: string;
+  answer: StructuredAnswer;
+  sources: AnswerSource[];
+  message: Message;
 };
 
 export type AuthResponse = {
