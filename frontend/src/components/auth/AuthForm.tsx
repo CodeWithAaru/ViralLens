@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
 import { ApiError } from "@/lib/api";
 
 type Mode = "login" | "register";
@@ -37,7 +41,7 @@ export function AuthForm({ mode, onSubmit }: Props) {
 
   return (
     <main className="vl-shell flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="vl-panel w-full max-w-md p-8">
+      <Card className="w-full max-w-md p-8">
         <Link href="/" className="font-display text-2xl text-ink-950">
           ViralLens
         </Link>
@@ -52,70 +56,63 @@ export function AuthForm({ mode, onSubmit }: Props) {
 
         <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
           {mode === "register" && (
-            <label className="block space-y-1.5 text-sm">
-              <span className="text-ink-700">Name</span>
-              <input
-                className="vl-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Optional"
-                autoComplete="name"
-              />
-            </label>
-          )}
-          <label className="block space-y-1.5 text-sm">
-            <span className="text-ink-700">Email</span>
-            <input
-              className="vl-input"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
+            <Input
+              label="Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Optional"
+              autoComplete="name"
             />
-          </label>
-          <label className="block space-y-1.5 text-sm">
-            <span className="text-ink-700">Password</span>
-            <input
-              className="vl-input"
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-            />
-          </label>
-
-          {error && (
-            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
           )}
+          <Input
+            label="Email"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+          />
+          <Input
+            label="Password"
+            type="password"
+            required
+            minLength={8}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+          />
 
-          <button className="vl-button-accent w-full" type="submit" disabled={pending}>
+          {error && <Alert>{error}</Alert>}
+
+          <Button variant="accent" type="submit" className="w-full" disabled={pending}>
             {pending ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
-          </button>
+          </Button>
         </form>
 
         <p className="mt-6 text-center text-sm text-ink-600">
           {mode === "login" ? (
             <>
               No account yet?{" "}
-              <Link href="/register" className="font-medium text-accent-deep underline-offset-2 hover:underline">
+              <Link
+                href="/register"
+                className="font-medium text-accent-deep underline-offset-2 hover:underline"
+              >
                 Create one
               </Link>
             </>
           ) : (
             <>
               Already registered?{" "}
-              <Link href="/login" className="font-medium text-accent-deep underline-offset-2 hover:underline">
+              <Link
+                href="/login"
+                className="font-medium text-accent-deep underline-offset-2 hover:underline"
+              >
                 Sign in
               </Link>
             </>
           )}
         </p>
-      </div>
+      </Card>
     </main>
   );
 }

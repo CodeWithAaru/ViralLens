@@ -124,3 +124,88 @@ export async function getMe(userId: string) {
   }
   return user;
 }
+
+export const updateProfileSchema = z.object({
+  name: z
+    .string()
+    .max(120)
+    .transform((v) => v.trim())
+    .refine((v) => v.length === 0 || v.length >= 1, "Name is invalid")
+    .optional()
+    .nullable(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
+});
+
+export async function updateProfile(
+  userId: string,
+  input: z.infer<typeof updateProfileSchema>,
+) {
+  const name =
+    input.name === undefined
+      ? undefined
+      : input.name === null || input.name === ""
+        ? null
+        : input.name;
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(name !== undefined ? { name } : {}),
+    },
+    select: { id: true, email: true, name: true, createdAt: true },
+  });
+
+  return user;
+}
+
+export async function changePassword(
+  userId: string,
+  input: z.infer<typeof changePasswordSchema>,
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      createdAt: true,
+      passwordHash: true,
+      tokenVersion: true,
+    },
+  });
+  if (!user) {
+    throw new UnauthorizedError("User not found");
+  }
+
+  const ok = await bcrypt.compare(input.currentPassword, user.passwordHash);
+  if (!ok) {
+    throw new UnauthorizedError("Current password is incorrect");
+  }
+
+  if (input.newPassword.length < 8) {
+    throw new ValidationError("Password must be at least 8 characters");
+  }
+
+  const passwordHash = await bcrypt.hash(input.newPassword, env.BCRYPT_ROUNDS);
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      passwordHash,
+      tokenVersion: { increment: 1 },
+    },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      createdAt: true,
+      tokenVersion: true,
+    },
+  });
+
+  const token = signToken(updated);
+  return { user: publicUser(updated), token };
+}

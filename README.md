@@ -66,9 +66,12 @@ App listens on [http://localhost:3000](http://localhost:3000).
 ### 4. Use the product
 
 1. Create an account at `/register`
-2. Upload a PDF, TXT, or Markdown file
-3. Wait until the document status is **ready**
-4. Ask questions in the workspace
+2. Open the dashboard at `/dashboard`
+3. Upload a PDF, TXT, or Markdown file from `/documents/upload`
+4. Wait until the document status is **ready**
+5. Ask questions in `/chat`
+
+Authenticated app routes: `/dashboard`, `/documents`, `/documents/upload`, `/documents/[id]`, `/chat`, `/settings`.
 
 By default the API uses **mock** LLM and embedding providers so you can develop without external API keys. Answers will be heuristic placeholders; retrieval still runs against stored chunk vectors.
 

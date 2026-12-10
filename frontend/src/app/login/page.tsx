@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { AuthForm } from "@/components/AuthForm";
+import { AuthForm } from "@/components/auth/AuthForm";
 import { useAuth } from "@/lib/auth";
 
 export default function LoginPage() {
@@ -10,7 +10,7 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && user) router.replace("/workspace");
+    if (!loading && user) router.replace("/dashboard");
   }, [loading, user, router]);
 
   return (
@@ -18,7 +18,7 @@ export default function LoginPage() {
       mode="login"
       onSubmit={async ({ email, password }) => {
         await login(email, password);
-        router.replace("/workspace");
+        router.replace("/dashboard");
       }}
     />
   );

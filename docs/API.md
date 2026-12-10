@@ -80,6 +80,37 @@ Requires auth.
 }
 ```
 
+### `PATCH /api/auth/me`
+
+Requires auth. Update the caller's profile. Identity comes from the JWT.
+
+**Body**
+
+```json
+{
+  "name": "Updated name"
+}
+```
+
+Pass `name: null` or `""` to clear the display name.
+
+**Response `200`**: `{ "user": { ... } }`
+
+### `POST /api/auth/change-password`
+
+Requires auth. Verifies the current password, sets a new bcrypt hash, increments `tokenVersion`, and returns a fresh JWT.
+
+**Body**
+
+```json
+{
+  "currentPassword": "old-password",
+  "newPassword": "at-least-8-chars"
+}
+```
+
+**Response `200`**: same shape as login (`user` + `token`). Store the new token; previous tokens are revoked.
+
 ## Documents
 
 All document routes require auth. Cross-user access returns `404 NOT_FOUND`.

@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, setToken, type User } from "./api";
+import { authApi, setToken, type User } from "./api";
 
 type AuthContextValue = {
   user: User | null;
@@ -18,6 +18,7 @@ type AuthContextValue = {
   register: (email: string, password: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  setUser: (user: User | null) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api<{ user: User }>("/api/auth/me");
+      const data = await authApi.me();
       setUser(data.user);
     } catch {
       setToken(null);
@@ -48,26 +49,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const data = await api<{ user: User; token: string }>("/api/auth/login", {
-      method: "POST",
-      json: { email, password },
-    });
+    const data = await authApi.login({ email, password });
     setToken(data.token);
     setUser(data.user);
   }, []);
 
   const register = useCallback(async (email: string, password: string, name?: string) => {
-    const data = await api<{ user: User; token: string }>("/api/auth/register", {
-      method: "POST",
-      json: { email, password, name },
-    });
+    const data = await authApi.register({ email, password, name });
     setToken(data.token);
     setUser(data.user);
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api("/api/auth/logout", { method: "POST" });
+      await authApi.logout();
     } catch {
       // Always clear local credentials even if the revoke call fails
     } finally {
@@ -77,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout, refresh }),
+    () => ({ user, loading, login, register, logout, refresh, setUser }),
     [user, loading, login, register, logout, refresh],
   );
 
