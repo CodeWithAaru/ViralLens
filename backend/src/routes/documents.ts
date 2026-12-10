@@ -4,6 +4,7 @@ import { z } from "zod";
 import { env } from "../config/env";
 import { ValidationError } from "../lib/errors";
 import { requireAuth } from "../middleware/auth";
+import { requireDocumentOwner } from "../middleware/authorize";
 import { validate } from "../middleware/validate";
 import {
   createDocumentFromUpload,
@@ -11,6 +12,7 @@ import {
   getDocument,
   listDocuments,
   reprocessDocument,
+  uploadMetaSchema,
 } from "../services/documents/documentService";
 
 export const documentsRouter = Router();
@@ -35,47 +37,59 @@ documentsRouter.get("/", async (req, res, next) => {
   }
 });
 
-documentsRouter.get("/:id", validate(idParamsSchema, "params"), async (req, res, next) => {
-  try {
-    const document = await getDocument(req.user!.id, req.params.id);
-    res.json({ document });
-  } catch (err) {
-    next(err);
-  }
-});
-
-documentsRouter.post("/", (req, res, next) => {
-  upload.single("file")(req, res, (err) => {
-    if (err instanceof multer.MulterError) {
-      next(new ValidationError(err.message));
-      return;
-    }
-    if (err) {
+documentsRouter.get(
+  "/:id",
+  validate(idParamsSchema, "params"),
+  requireDocumentOwner,
+  async (req, res, next) => {
+    try {
+      const document = await getDocument(req.user!.id, req.params.id);
+      res.json({ document });
+    } catch (err) {
       next(err);
-      return;
     }
-    next();
-  });
-}, async (req, res, next) => {
-  try {
-    if (!req.file) {
-      throw new ValidationError("File is required (multipart field name: file)");
-    }
-    const title = typeof req.body?.title === "string" ? req.body.title : undefined;
-    const document = await createDocumentFromUpload({
-      userId: req.user!.id,
-      file: req.file,
-      title,
+  },
+);
+
+documentsRouter.post(
+  "/",
+  (req, res, next) => {
+    upload.single("file")(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        next(new ValidationError(err.message));
+        return;
+      }
+      if (err) {
+        next(err);
+        return;
+      }
+      next();
     });
-    res.status(201).json({ document });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        throw new ValidationError("File is required (multipart field name: file)");
+      }
+      const meta = uploadMetaSchema.parse({
+        title: typeof req.body?.title === "string" ? req.body.title : undefined,
+      });
+      const document = await createDocumentFromUpload({
+        userId: req.user!.id,
+        file: req.file,
+        title: meta.title,
+      });
+      res.status(201).json({ document });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 documentsRouter.post(
   "/:id/reprocess",
   validate(idParamsSchema, "params"),
+  requireDocumentOwner,
   async (req, res, next) => {
     try {
       const result = await reprocessDocument(req.user!.id, req.params.id);
@@ -86,11 +100,16 @@ documentsRouter.post(
   },
 );
 
-documentsRouter.delete("/:id", validate(idParamsSchema, "params"), async (req, res, next) => {
-  try {
-    await deleteDocument(req.user!.id, req.params.id);
-    res.status(204).send();
-  } catch (err) {
-    next(err);
-  }
-});
+documentsRouter.delete(
+  "/:id",
+  validate(idParamsSchema, "params"),
+  requireDocumentOwner,
+  async (req, res, next) => {
+    try {
+      await deleteDocument(req.user!.id, req.params.id);
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  },
+);

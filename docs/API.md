@@ -1,0 +1,143 @@
+# ViralLens API
+
+Base URL (local): `http://localhost:4000`
+
+All private routes require:
+
+```http
+Authorization: Bearer <jwt>
+```
+
+Identity is always derived from the verified JWT. Clients must never send a `userId` to select ownership — the API ignores any such field and scopes queries by `req.user.id`.
+
+## Authentication
+
+Rate limit: **20 requests / 15 minutes** per IP on `/api/auth/*`.
+
+### `POST /api/auth/register`
+
+Create an account.
+
+**Body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "at-least-8-chars",
+  "name": "Optional name"
+}
+```
+
+**Response `201`**
+
+```json
+{
+  "user": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "name": "Optional name",
+    "createdAt": "ISO-8601"
+  },
+  "token": "jwt"
+}
+```
+
+Passwords are hashed with bcrypt before storage. Responses never include `passwordHash` or secrets.
+
+### `POST /api/auth/login`
+
+**Body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "at-least-8-chars"
+}
+```
+
+**Response `200`**: same shape as register.
+
+### `POST /api/auth/logout`
+
+Requires auth. Increments the user's `tokenVersion`, which immediately invalidates all previously issued JWTs for that user.
+
+**Response `204`**
+
+### `GET /api/auth/me`
+
+Requires auth.
+
+**Response `200`**
+
+```json
+{
+  "user": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "name": "Optional name",
+    "createdAt": "ISO-8601"
+  }
+}
+```
+
+## Documents
+
+All document routes require auth. Cross-user access returns `404 NOT_FOUND`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/documents` | List the caller's documents |
+| `GET` | `/api/documents/:id` | Get one owned document |
+| `POST` | `/api/documents` | Upload (`multipart/form-data`, field `file`, optional `title`) |
+| `POST` | `/api/documents/:id/reprocess` | Re-run parsing/embeddings for current version |
+| `DELETE` | `/api/documents/:id` | Delete document, versions, chunks, and stored files |
+
+Upload creates a `Document` plus `DocumentVersion` v1. Chunks belong to that version and always store `userId`.
+
+## Chat
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/chat/sessions` | List owned chat sessions |
+| `POST` | `/api/chat/sessions` | Create session (`title?`, `documentId?`) |
+| `GET` | `/api/chat/sessions/:id` | Get session + messages + source references |
+| `DELETE` | `/api/chat/sessions/:id` | Delete owned session |
+| `POST` | `/api/chat/ask` | Ask a question (RAG) |
+
+### `POST /api/chat/ask`
+
+```json
+{
+  "question": "What does section 2 say?",
+  "documentId": "optional-uuid",
+  "sessionId": "optional-uuid"
+}
+```
+
+Retrieval and writes are scoped by authenticated `userId`. Assistant answers persist `DocumentSourceReference` rows (not client-supplied citations).
+
+## Health
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | No | Liveness |
+| `GET` | `/ready` | No | Readiness (DB, storage, LLM, embeddings) |
+
+## Error shape
+
+```json
+{
+  "error": {
+    "code": "UNAUTHORIZED | FORBIDDEN | NOT_FOUND | VALIDATION_ERROR | CONFLICT | RATE_LIMITED | INTERNAL_ERROR",
+    "message": "Human-readable message",
+    "details": {}
+  }
+}
+```
+
+## Security notes
+
+- JWT claims: `sub` (user id), `email`, `tv` (token version).
+- Logout increments `tv`; middleware rejects mismatched tokens.
+- Ownership checks use `userId` from auth credentials on every user-data query.
+- Auth endpoints are rate-limited separately from general API traffic.

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "@/components/ChatPanel";
 import { DocumentList } from "@/components/DocumentList";
-import { api, ApiError, type Conversation, type DocumentItem, type Message } from "@/lib/api";
+import { api, ApiError, type ChatSession, type DocumentItem, type Message } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function WorkspacePage() {
@@ -14,7 +14,7 @@ export default function WorkspacePage() {
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [uploading, setUploading] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -74,7 +74,7 @@ export default function WorkspacePage() {
       await api(`/api/documents/${id}`, { method: "DELETE" });
       if (selectedDocumentId === id) {
         setSelectedDocumentId(null);
-        setConversationId(null);
+        setSessionId(null);
         setMessages([]);
       }
       await loadDocuments();
@@ -96,7 +96,7 @@ export default function WorkspacePage() {
 
     try {
       const result = await api<{
-        conversationId: string;
+        sessionId: string;
         message: Message;
         citations: unknown;
       }>("/api/chat/ask", {
@@ -104,15 +104,15 @@ export default function WorkspacePage() {
         json: {
           question,
           documentId: selectedDocumentId || undefined,
-          conversationId: conversationId || undefined,
+          sessionId: sessionId || undefined,
         },
       });
 
-      setConversationId(result.conversationId);
-      const conversation = await api<{ conversation: Conversation }>(
-        `/api/chat/conversations/${result.conversationId}`,
+      setSessionId(result.sessionId);
+      const sessionResponse = await api<{ session: ChatSession }>(
+        `/api/chat/sessions/${result.sessionId}`,
       );
-      setMessages(conversation.conversation.messages || []);
+      setMessages(sessionResponse.session.messages || []);
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       setError(err instanceof ApiError ? err.message : "Question failed");
@@ -123,7 +123,7 @@ export default function WorkspacePage() {
 
   function handleSelectDocument(id: string | null) {
     setSelectedDocumentId(id);
-    setConversationId(null);
+    setSessionId(null);
     setMessages([]);
     setError(null);
   }
@@ -152,8 +152,7 @@ export default function WorkspacePage() {
             type="button"
             className="vl-button-secondary"
             onClick={() => {
-              logout();
-              router.replace("/");
+              void logout().then(() => router.replace("/"));
             }}
           >
             Sign out

@@ -1,6 +1,6 @@
-import { MessageRole, Prisma } from "@prisma/client";
+import { MessageRole } from "@prisma/client";
 import { z } from "zod";
-import { ForbiddenError, NotFoundError, ValidationError } from "../../lib/errors";
+import { NotFoundError, ValidationError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { getEmbeddingProvider, getLlmProvider } from "../ai";
 import { searchSimilarChunks } from "../documents/vectorStore";
@@ -8,10 +8,10 @@ import { searchSimilarChunks } from "../documents/vectorStore";
 export const askSchema = z.object({
   question: z.string().min(1).max(4000),
   documentId: z.string().uuid().optional(),
-  conversationId: z.string().uuid().optional(),
+  sessionId: z.string().uuid().optional(),
 });
 
-export const createConversationSchema = z.object({
+export const createSessionSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   documentId: z.string().uuid().optional(),
 });
@@ -19,6 +19,7 @@ export const createConversationSchema = z.object({
 interface Citation {
   chunkId: string;
   documentId: string;
+  documentVersionId: string;
   documentTitle: string;
   chunkIndex: number;
   excerpt: string;
@@ -26,19 +27,25 @@ interface Citation {
 }
 
 async function assertDocumentAccess(userId: string, documentId: string) {
-  const doc = await prisma.document.findUnique({ where: { id: documentId } });
+  const doc = await prisma.document.findFirst({
+    where: { id: documentId, userId },
+    select: {
+      id: true,
+      title: true,
+      currentVersion: { select: { status: true } },
+    },
+  });
   if (!doc) throw new NotFoundError("Document not found");
-  if (doc.userId !== userId) throw new ForbiddenError("Access denied");
-  if (doc.status !== "READY") {
+  if (doc.currentVersion?.status !== "READY") {
     throw new ValidationError("Document is not ready for questions yet", {
-      status: doc.status,
+      status: doc.currentVersion?.status ?? "PENDING",
     });
   }
   return doc;
 }
 
-export async function listConversations(userId: string) {
-  return prisma.conversation.findMany({
+export async function listSessions(userId: string) {
+  return prisma.chatSession.findMany({
     where: { userId },
     orderBy: { updatedAt: "desc" },
     select: {
@@ -49,6 +56,7 @@ export async function listConversations(userId: string) {
       updatedAt: true,
       document: { select: { id: true, title: true } },
       messages: {
+        where: { userId },
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { content: true, role: true, createdAt: true },
@@ -57,29 +65,74 @@ export async function listConversations(userId: string) {
   });
 }
 
-export async function getConversation(userId: string, conversationId: string) {
-  const conversation = await prisma.conversation.findUnique({
-    where: { id: conversationId },
+export async function getSession(userId: string, sessionId: string) {
+  const session = await prisma.chatSession.findFirst({
+    where: { id: sessionId, userId },
     include: {
-      messages: { orderBy: { createdAt: "asc" } },
-      document: { select: { id: true, title: true, status: true } },
+      messages: {
+        where: { userId },
+        orderBy: { createdAt: "asc" },
+        include: {
+          sourceReferences: {
+            where: { userId },
+            select: {
+              id: true,
+              documentChunkId: true,
+              documentId: true,
+              documentVersionId: true,
+              excerpt: true,
+              score: true,
+              document: { select: { title: true } },
+              documentChunk: { select: { chunkIndex: true } },
+            },
+          },
+        },
+      },
+      document: {
+        select: {
+          id: true,
+          title: true,
+          currentVersion: { select: { status: true } },
+        },
+      },
     },
   });
 
-  if (!conversation) throw new NotFoundError("Conversation not found");
-  if (conversation.userId !== userId) throw new ForbiddenError("Access denied");
-  return conversation;
+  if (!session) throw new NotFoundError("Chat session not found");
+
+  return {
+    ...session,
+    document: session.document
+      ? {
+          id: session.document.id,
+          title: session.document.title,
+          status: session.document.currentVersion?.status ?? null,
+        }
+      : null,
+    messages: session.messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      createdAt: message.createdAt,
+      citations: message.sourceReferences.map((ref) => ({
+        chunkId: ref.documentChunkId,
+        documentId: ref.documentId,
+        documentVersionId: ref.documentVersionId,
+        documentTitle: ref.document.title,
+        chunkIndex: ref.documentChunk.chunkIndex,
+        excerpt: ref.excerpt,
+        score: ref.score ?? 0,
+      })),
+    })),
+  };
 }
 
-export async function createConversation(
-  userId: string,
-  input: z.infer<typeof createConversationSchema>,
-) {
+export async function createSession(userId: string, input: z.infer<typeof createSessionSchema>) {
   if (input.documentId) {
     await assertDocumentAccess(userId, input.documentId);
   }
 
-  return prisma.conversation.create({
+  return prisma.chatSession.create({
     data: {
       userId,
       documentId: input.documentId,
@@ -88,11 +141,11 @@ export async function createConversation(
   });
 }
 
-export async function deleteConversation(userId: string, conversationId: string) {
-  const conversation = await prisma.conversation.findUnique({ where: { id: conversationId } });
-  if (!conversation) throw new NotFoundError("Conversation not found");
-  if (conversation.userId !== userId) throw new ForbiddenError("Access denied");
-  await prisma.conversation.delete({ where: { id: conversationId } });
+export async function deleteSession(userId: string, sessionId: string) {
+  const result = await prisma.chatSession.deleteMany({
+    where: { id: sessionId, userId },
+  });
+  if (result.count === 0) throw new NotFoundError("Chat session not found");
 }
 
 function buildSystemPrompt(citations: Citation[]): string {
@@ -123,25 +176,28 @@ export async function askQuestion(userId: string, input: z.infer<typeof askSchem
     await assertDocumentAccess(userId, input.documentId);
   }
 
-  let conversationId = input.conversationId;
-  if (conversationId) {
-    const existing = await prisma.conversation.findUnique({ where: { id: conversationId } });
-    if (!existing) throw new NotFoundError("Conversation not found");
-    if (existing.userId !== userId) throw new ForbiddenError("Access denied");
+  let sessionId = input.sessionId;
+  if (sessionId) {
+    const existing = await prisma.chatSession.findFirst({
+      where: { id: sessionId, userId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError("Chat session not found");
   } else {
-    const created = await prisma.conversation.create({
+    const created = await prisma.chatSession.create({
       data: {
         userId,
         documentId: input.documentId,
         title: question.slice(0, 80),
       },
     });
-    conversationId = created.id;
+    sessionId = created.id;
   }
 
-  await prisma.message.create({
+  await prisma.chatMessage.create({
     data: {
-      conversationId,
+      userId,
+      chatSessionId: sessionId,
       role: MessageRole.USER,
       content: question,
     },
@@ -159,14 +215,15 @@ export async function askQuestion(userId: string, input: z.infer<typeof askSchem
   const citations: Citation[] = similar.map((chunk) => ({
     chunkId: chunk.id,
     documentId: chunk.documentId,
+    documentVersionId: chunk.documentVersionId,
     documentTitle: chunk.documentTitle,
     chunkIndex: chunk.chunkIndex,
     excerpt: chunk.content.slice(0, 600),
     score: 1 - Number(chunk.distance),
   }));
 
-  const history = await prisma.message.findMany({
-    where: { conversationId },
+  const history = await prisma.chatMessage.findMany({
+    where: { chatSessionId: sessionId, userId },
     orderBy: { createdAt: "asc" },
     take: 12,
   });
@@ -186,25 +243,53 @@ export async function askQuestion(userId: string, input: z.infer<typeof askSchem
     maxTokens: 1200,
   });
 
-  const assistantMessage = await prisma.message.create({
+  const assistantMessage = await prisma.chatMessage.create({
     data: {
-      conversationId,
+      userId,
+      chatSessionId: sessionId,
       role: MessageRole.ASSISTANT,
       content: answer,
-      citations: citations as unknown as Prisma.InputJsonValue,
+      sourceReferences: {
+        create: citations.map((citation) => ({
+          userId,
+          documentChunkId: citation.chunkId,
+          documentId: citation.documentId,
+          documentVersionId: citation.documentVersionId,
+          excerpt: citation.excerpt,
+          score: citation.score,
+        })),
+      },
+    },
+    include: {
+      sourceReferences: {
+        where: { userId },
+        select: {
+          documentChunkId: true,
+          documentId: true,
+          documentVersionId: true,
+          excerpt: true,
+          score: true,
+        },
+      },
     },
   });
 
-  await prisma.conversation.update({
-    where: { id: conversationId },
+  await prisma.chatSession.updateMany({
+    where: { id: sessionId, userId },
     data: {
       ...(history.length <= 1 ? { title: question.slice(0, 80) } : {}),
     },
   });
 
   return {
-    conversationId,
-    message: assistantMessage,
+    sessionId,
+    message: {
+      id: assistantMessage.id,
+      role: assistantMessage.role,
+      content: assistantMessage.content,
+      createdAt: assistantMessage.createdAt,
+      citations,
+    },
     citations,
   };
 }

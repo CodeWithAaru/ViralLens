@@ -16,14 +16,29 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 
-function signToken(user: { id: string; email: string }): string {
-  return jwt.sign({ email: user.email }, env.JWT_SECRET, {
+export interface AuthTokenClaims {
+  sub: string;
+  email: string;
+  tv: number;
+}
+
+function signToken(user: { id: string; email: string; tokenVersion: number }): string {
+  const payload: Omit<AuthTokenClaims, "sub"> = {
+    email: user.email,
+    tv: user.tokenVersion,
+  };
+  return jwt.sign(payload, env.JWT_SECRET, {
     subject: user.id,
     expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
   });
 }
 
-function publicUser(user: { id: string; email: string; name: string | null; createdAt: Date }) {
+function publicUser(user: {
+  id: string;
+  email: string;
+  name: string | null;
+  createdAt: Date;
+}) {
   return {
     id: user.id,
     email: user.email,
@@ -33,7 +48,10 @@ function publicUser(user: { id: string; email: string; name: string | null; crea
 }
 
 export async function register(input: z.infer<typeof registerSchema>) {
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
+  const existing = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true },
+  });
   if (existing) {
     throw new ConflictError("An account with this email already exists");
   }
@@ -48,6 +66,14 @@ export async function register(input: z.infer<typeof registerSchema>) {
       email: input.email,
       passwordHash,
       name: input.name?.trim() || null,
+      tokenVersion: 0,
+    },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      createdAt: true,
+      tokenVersion: true,
     },
   });
 
@@ -56,7 +82,17 @@ export async function register(input: z.infer<typeof registerSchema>) {
 }
 
 export async function login(input: z.infer<typeof loginSchema>) {
-  const user = await prisma.user.findUnique({ where: { email: input.email } });
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      createdAt: true,
+      passwordHash: true,
+      tokenVersion: true,
+    },
+  });
   if (!user) {
     throw new UnauthorizedError("Invalid email or password");
   }
@@ -66,8 +102,16 @@ export async function login(input: z.infer<typeof loginSchema>) {
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  const token = signToken(user);
-  return { user: publicUser(user), token };
+  const { passwordHash: _passwordHash, ...safeUser } = user;
+  const token = signToken(safeUser);
+  return { user: publicUser(safeUser), token };
+}
+
+export async function logout(userId: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { tokenVersion: { increment: 1 } },
+  });
 }
 
 export async function getMe(userId: string) {

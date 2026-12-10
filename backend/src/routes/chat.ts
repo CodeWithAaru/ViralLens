@@ -1,15 +1,16 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
+import { requireChatSessionOwner } from "../middleware/authorize";
 import { validate } from "../middleware/validate";
 import {
   askQuestion,
   askSchema,
-  createConversation,
-  createConversationSchema,
-  deleteConversation,
-  getConversation,
-  listConversations,
+  createSession,
+  createSessionSchema,
+  deleteSession,
+  getSession,
+  listSessions,
 } from "../services/chat/chatService";
 
 export const chatRouter = Router();
@@ -20,35 +21,32 @@ const idParamsSchema = z.object({
 
 chatRouter.use(requireAuth);
 
-chatRouter.get("/conversations", async (req, res, next) => {
+chatRouter.get("/sessions", async (req, res, next) => {
   try {
-    const conversations = await listConversations(req.user!.id);
-    res.json({ conversations });
+    const sessions = await listSessions(req.user!.id);
+    res.json({ sessions });
   } catch (err) {
     next(err);
   }
 });
 
-chatRouter.post(
-  "/conversations",
-  validate(createConversationSchema),
-  async (req, res, next) => {
-    try {
-      const conversation = await createConversation(req.user!.id, req.body);
-      res.status(201).json({ conversation });
-    } catch (err) {
-      next(err);
-    }
-  },
-);
+chatRouter.post("/sessions", validate(createSessionSchema), async (req, res, next) => {
+  try {
+    const session = await createSession(req.user!.id, req.body);
+    res.status(201).json({ session });
+  } catch (err) {
+    next(err);
+  }
+});
 
 chatRouter.get(
-  "/conversations/:id",
+  "/sessions/:id",
   validate(idParamsSchema, "params"),
+  requireChatSessionOwner,
   async (req, res, next) => {
     try {
-      const conversation = await getConversation(req.user!.id, req.params.id);
-      res.json({ conversation });
+      const session = await getSession(req.user!.id, req.params.id);
+      res.json({ session });
     } catch (err) {
       next(err);
     }
@@ -56,11 +54,12 @@ chatRouter.get(
 );
 
 chatRouter.delete(
-  "/conversations/:id",
+  "/sessions/:id",
   validate(idParamsSchema, "params"),
+  requireChatSessionOwner,
   async (req, res, next) => {
     try {
-      await deleteConversation(req.user!.id, req.params.id);
+      await deleteSession(req.user!.id, req.params.id);
       res.status(204).send();
     } catch (err) {
       next(err);

@@ -17,7 +17,7 @@ ViralLens-Chat/
 | Backend | Node.js, Express, TypeScript |
 | Database | PostgreSQL + pgvector |
 | ORM | Prisma |
-| Auth | JWT (Bearer tokens) |
+| Auth | JWT (Bearer tokens) with logout/token-version invalidation |
 | Storage | Local disk (dev) with S3-compatible driver abstraction |
 | AI | Configurable LLM + embedding providers via environment variables |
 
@@ -127,14 +127,17 @@ If you change `EMBEDDING_DIMENSIONS`, recreate the database (or alter the `docum
 
 ## API overview
 
+Full endpoint documentation: [docs/API.md](docs/API.md)
+
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | POST | `/api/auth/register` | No | Create account |
 | POST | `/api/auth/login` | No | Obtain JWT |
+| POST | `/api/auth/logout` | Yes | Invalidate outstanding JWTs |
 | GET | `/api/auth/me` | Yes | Current user |
 | GET/POST/DELETE | `/api/documents` | Yes | List / upload / delete |
 | POST | `/api/documents/:id/reprocess` | Yes | Re-run parsing + embeddings |
-| GET/POST/DELETE | `/api/chat/conversations` | Yes | Conversation CRUD |
+| GET/POST/DELETE | `/api/chat/sessions` | Yes | Chat session CRUD |
 | POST | `/api/chat/ask` | Yes | Ask a question (RAG) |
 
 Upload uses `multipart/form-data` with field name `file` (optional `title`).
@@ -148,6 +151,7 @@ Upload uses `multipart/form-data` with field name `file` (optional `title`).
 - `npm run lint` / `npm run format`
 - `npm run db:migrate` — Prisma migrate (dev)
 - `npm run db:studio` — Prisma Studio
+- `npm test` — Auth and ownership test suite
 
 **Frontend**
 

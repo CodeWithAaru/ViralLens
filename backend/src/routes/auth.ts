@@ -5,6 +5,7 @@ import {
   getMe,
   login,
   loginSchema,
+  logout,
   register,
   registerSchema,
 } from "../services/auth/authService";
@@ -24,6 +25,15 @@ authRouter.post("/login", validate(loginSchema), async (req, res, next) => {
   try {
     const result = await login(req.body);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post("/logout", requireAuth, async (req, res, next) => {
+  try {
+    await logout(req.user!.id);
+    res.status(204).send();
   } catch (err) {
     next(err);
   }

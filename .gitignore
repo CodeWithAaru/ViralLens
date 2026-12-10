@@ -36,6 +36,7 @@ Thumbs.db
 
 # Storage
 backend/storage/
+backend/storage-test/
 uploads/
 
 # Testing

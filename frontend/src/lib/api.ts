@@ -82,6 +82,8 @@ export type DocumentItem = {
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
   pageCount: number | null;
   errorMessage: string | null;
+  currentVersionId?: string | null;
+  versionNumber?: number | null;
   createdAt: string;
   updatedAt: string;
   _count?: { chunks: number };
@@ -90,6 +92,7 @@ export type DocumentItem = {
 export type Citation = {
   chunkId: string;
   documentId: string;
+  documentVersionId?: string;
   documentTitle: string;
   chunkIndex: number;
   excerpt: string;
@@ -104,12 +107,12 @@ export type Message = {
   createdAt: string;
 };
 
-export type Conversation = {
+export type ChatSession = {
   id: string;
   title: string;
   documentId: string | null;
   createdAt: string;
   updatedAt: string;
-  document?: { id: string; title: string; status?: string } | null;
+  document?: { id: string; title: string; status?: string | null } | null;
   messages?: Message[];
 };

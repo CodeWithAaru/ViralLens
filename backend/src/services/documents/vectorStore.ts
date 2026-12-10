@@ -18,6 +18,7 @@ export async function upsertChunkEmbedding(chunkId: string, embedding: number[])
 export interface SimilarChunk {
   id: string;
   documentId: string;
+  documentVersionId: string;
   chunkIndex: number;
   content: string;
   distance: number;
@@ -40,15 +41,18 @@ export async function searchSimilarChunks(options: {
       SELECT
         c.id,
         c.document_id AS "documentId",
+        c.document_version_id AS "documentVersionId",
         c.chunk_index AS "chunkIndex",
         c.content,
         (c.embedding <=> $1::vector) AS distance,
         d.title AS "documentTitle"
       FROM document_chunks c
       INNER JOIN documents d ON d.id = c.document_id
-      WHERE d.user_id = $2::uuid
+      INNER JOIN document_versions v ON v.id = c.document_version_id
+      WHERE c.user_id = $2::uuid
+        AND d.user_id = $2::uuid
         AND d.id = $3::uuid
-        AND d.status = 'READY'
+        AND v.status = 'READY'
         AND c.embedding IS NOT NULL
         AND vector_dims(c.embedding) = $4
       ORDER BY c.embedding <=> $1::vector
@@ -67,14 +71,17 @@ export async function searchSimilarChunks(options: {
     SELECT
       c.id,
       c.document_id AS "documentId",
+      c.document_version_id AS "documentVersionId",
       c.chunk_index AS "chunkIndex",
       c.content,
       (c.embedding <=> $1::vector) AS distance,
       d.title AS "documentTitle"
     FROM document_chunks c
     INNER JOIN documents d ON d.id = c.document_id
-    WHERE d.user_id = $2::uuid
-      AND d.status = 'READY'
+    INNER JOIN document_versions v ON v.id = c.document_version_id
+    WHERE c.user_id = $2::uuid
+      AND d.user_id = $2::uuid
+      AND v.status = 'READY'
       AND c.embedding IS NOT NULL
       AND vector_dims(c.embedding) = $3
     ORDER BY c.embedding <=> $1::vector
@@ -92,7 +99,6 @@ export async function ensureVectorSetup(): Promise<void> {
   await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS vector`);
 
   const dims = env.EMBEDDING_DIMENSIONS;
-  // Alter column type if needed (safe when table is empty / first boot)
   await prisma.$executeRawUnsafe(`
     DO $$
     BEGIN
@@ -109,21 +115,22 @@ export async function ensureVectorSetup(): Promise<void> {
               ELSE NULL
             END;
         EXCEPTION WHEN others THEN
-          -- Column may already be the correct type or contain incompatible data
           NULL;
         END;
       END IF;
     END $$;
   `);
 
-  await prisma.$executeRawUnsafe(`
+  await prisma
+    .$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS document_chunks_embedding_ivfflat_idx
     ON document_chunks
     USING ivfflat (embedding vector_cosine_ops)
     WITH (lists = 100)
-  `).catch(() => {
-    // IVFFlat requires rows; ignore if index cannot be created yet
-  });
+  `)
+    .catch(() => {
+      // IVFFlat may fail on empty tables; ignore until data exists
+    });
 }
 
 export { Prisma };
