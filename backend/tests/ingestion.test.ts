@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeText } from "../src/services/documents/processing/normalize";
 import { htmlTableToText, detectTableBlocks } from "../src/services/documents/processing/tableUtils";
-import { chunkSections } from "../src/services/documents/processing/sectionChunker";
+import { planChunks } from "../src/services/rag/SemanticChunker";
 import { extractPlainText } from "../src/services/documents/processing/textExtractor";
 import { ExtractionError } from "../src/services/documents/processing/types";
 import type { ExtractedSection } from "../src/services/documents/processing/types";
@@ -73,7 +73,7 @@ describe("extractPlainText", () => {
   });
 });
 
-describe("chunkSections metadata", () => {
+describe("planChunks metadata", () => {
   it("copies page number and extraction method onto chunks", () => {
     const sections: ExtractedSection[] = [
       {
@@ -86,7 +86,7 @@ describe("chunkSections metadata", () => {
         extractionMethod: "PDF_TEXT",
       },
     ];
-    const chunks = chunkSections(sections);
+    const chunks = planChunks(sections);
     expect(chunks.length).toBeGreaterThan(0);
     expect(chunks[0]!.pageNumber).toBe(3);
     expect(chunks[0]!.extractionMethod).toBe("PDF_TEXT");
@@ -104,7 +104,7 @@ describe("chunkSections metadata", () => {
         extractionMethod: "TABLE",
       },
     ];
-    const chunks = chunkSections(sections);
+    const chunks = planChunks(sections);
     expect(chunks).toHaveLength(1);
     expect(chunks[0]!.sectionType).toBe("table");
     expect(chunks[0]!.content.split("\n").length).toBe(3);

@@ -39,6 +39,9 @@ const envSchema = z.object({
   EMBEDDING_BASE_URL: z.string().optional().default(""),
   EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
   EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(1536),
+  EMBEDDING_BATCH_SIZE: z.coerce.number().int().positive().default(16),
+  EMBEDDING_MAX_RETRIES: z.coerce.number().int().nonnegative().default(3),
+  EMBEDDING_RETRY_DELAY_MS: z.coerce.number().int().nonnegative().default(250),
 
   CHUNK_SIZE: z.coerce.number().int().positive().default(1000),
   CHUNK_OVERLAP: z.coerce.number().int().nonnegative().default(200),

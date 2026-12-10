@@ -3,7 +3,7 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { logger } from "./lib/logger";
 import { prisma } from "./lib/prisma";
-import { ensureVectorSetup } from "./services/documents/vectorStore";
+import { ensureVectorIndexes } from "./services/rag";
 
 async function bootstrap() {
   if (env.STORAGE_DRIVER === "local") {
@@ -11,7 +11,7 @@ async function bootstrap() {
   }
 
   await prisma.$connect();
-  await ensureVectorSetup();
+  await ensureVectorIndexes();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

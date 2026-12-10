@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
+import { ensureVectorIndexes } from "../rag/vectorIndex";
 
 function toVectorLiteral(embedding: number[]): string {
   return `[${embedding.join(",")}]`;
@@ -23,6 +24,7 @@ export interface SimilarChunk {
   content: string;
   distance: number;
   documentTitle: string;
+  pageNumber: number | null;
 }
 
 export async function searchSimilarChunks(options: {
@@ -44,6 +46,7 @@ export async function searchSimilarChunks(options: {
         c.document_version_id AS "documentVersionId",
         c.chunk_index AS "chunkIndex",
         c.content,
+        c.page_number AS "pageNumber",
         (c.embedding <=> $1::vector) AS distance,
         d.title AS "documentTitle"
       FROM document_chunks c
@@ -74,6 +77,7 @@ export async function searchSimilarChunks(options: {
       c.document_version_id AS "documentVersionId",
       c.chunk_index AS "chunkIndex",
       c.content,
+      c.page_number AS "pageNumber",
       (c.embedding <=> $1::vector) AS distance,
       d.title AS "documentTitle"
     FROM document_chunks c
@@ -94,43 +98,9 @@ export async function searchSimilarChunks(options: {
   );
 }
 
-/** Ensure pgvector extension and embedding column dimension match config. */
+/** @deprecated Prefer ensureVectorIndexes from rag/vectorIndex */
 export async function ensureVectorSetup(): Promise<void> {
-  await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS vector`);
-
-  const dims = env.EMBEDDING_DIMENSIONS;
-  await prisma.$executeRawUnsafe(`
-    DO $$
-    BEGIN
-      IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'document_chunks' AND column_name = 'embedding'
-      ) THEN
-        BEGIN
-          ALTER TABLE document_chunks
-            ALTER COLUMN embedding TYPE vector(${dims})
-            USING CASE
-              WHEN embedding IS NULL THEN NULL
-              WHEN vector_dims(embedding) = ${dims} THEN embedding
-              ELSE NULL
-            END;
-        EXCEPTION WHEN others THEN
-          NULL;
-        END;
-      END IF;
-    END $$;
-  `);
-
-  await prisma
-    .$executeRawUnsafe(`
-    CREATE INDEX IF NOT EXISTS document_chunks_embedding_ivfflat_idx
-    ON document_chunks
-    USING ivfflat (embedding vector_cosine_ops)
-    WITH (lists = 100)
-  `)
-    .catch(() => {
-      // IVFFlat may fail on empty tables; ignore until data exists
-    });
+  await ensureVectorIndexes();
 }
 
 export { Prisma };

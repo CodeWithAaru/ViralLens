@@ -22,6 +22,7 @@ interface Citation {
   documentVersionId: string;
   documentTitle: string;
   chunkIndex: number;
+  pageNumber: number | null;
   excerpt: string;
   score: number;
 }
@@ -150,10 +151,10 @@ export async function deleteSession(userId: string, sessionId: string) {
 
 function buildSystemPrompt(citations: Citation[]): string {
   const contextBlocks = citations
-    .map(
-      (c, i) =>
-        `[Excerpt ${i + 1}] (document: "${c.documentTitle}", chunk ${c.chunkIndex})\n${c.excerpt}`,
-    )
+    .map((c, i) => {
+      const page = c.pageNumber != null ? `, page ${c.pageNumber}` : "";
+      return `[Excerpt ${i + 1}] (document: "${c.documentTitle}", chunk ${c.chunkIndex}${page})\n${c.excerpt}`;
+    })
     .join("\n\n");
 
   return [
@@ -218,6 +219,7 @@ export async function askQuestion(userId: string, input: z.infer<typeof askSchem
     documentVersionId: chunk.documentVersionId,
     documentTitle: chunk.documentTitle,
     chunkIndex: chunk.chunkIndex,
+    pageNumber: chunk.pageNumber ?? null,
     excerpt: chunk.content.slice(0, 600),
     score: 1 - Number(chunk.distance),
   }));

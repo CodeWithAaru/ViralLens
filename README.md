@@ -19,7 +19,7 @@ ViralLens-Chat/
 | ORM | Prisma |
 | Auth | JWT (Bearer tokens) with logout/token-version invalidation |
 | Storage | Local disk (dev) with S3-compatible driver abstraction |
-| AI | Configurable LLM + embedding providers via environment variables |
+| AI | Configurable LLM + embedding providers; RAG pipeline with batched retries + pgvector HNSW |
 
 ## Prerequisites
 

@@ -29,6 +29,7 @@ export type Citation = {
   documentVersionId?: string;
   documentTitle: string;
   chunkIndex: number;
+  pageNumber?: number | null;
   excerpt: string;
   score: number;
 };
