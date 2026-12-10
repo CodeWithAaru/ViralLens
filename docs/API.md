@@ -120,6 +120,7 @@ All document routes require auth. Cross-user access returns `404 NOT_FOUND`.
 | `GET` | `/api/documents` | List the caller's documents |
 | `GET` | `/api/documents/:id` | Get one owned document |
 | `POST` | `/api/documents` | Upload (`multipart/form-data`, field `file`, optional `title`) |
+| `GET` | `/api/documents/:id/file` | Download/preview current version file (auth + ownership; `Content-Disposition: inline`) |
 | `POST` | `/api/documents/:id/reprocess` | Re-run parsing/embeddings for current version |
 | `DELETE` | `/api/documents/:id` | Delete document, versions, chunks, and stored files |
 
@@ -210,7 +211,9 @@ Retrieval and writes are scoped by authenticated `userId` (never from the client
 }
 ```
 
-Evidence quality is a **descriptive label**, not a calibrated confidence score. Numerical retrieval similarity is not returned as confidence.
+Evidence quality is a **descriptive label**, not a calibrated confidence score. Numerical retrieval similarity is not returned as confidence. Assistant messages persist `evidenceQuality` / `interpretationNote` for session history. Citations are server-authored only — clients must not invent references.
+
+The chat UI uses staged loading (retrieve → generate) against this JSON endpoint; token streaming is not supported. Citation clicks open a source panel and can deep-link to `GET /api/documents/:id/file` via `/documents/:id?page=&chunkId=`.
 
 Provider failures: `502 LLM_ERROR` / `LLM_UNAVAILABLE` / `LLM_EMPTY_RESPONSE`, `504 LLM_TIMEOUT` (`LLM_TIMEOUT_MS`).
 

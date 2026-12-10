@@ -36,11 +36,8 @@ export type AnswerSource = {
   evidenceQualityLabel: string;
 };
 
-/** @deprecated Prefer AnswerSource — kept as alias for message citation lists */
-export type Citation = AnswerSource & {
-  chunkIndex?: number;
-  documentVersionId?: string;
-};
+/** Alias for message citation lists — always server-provided, never fabricated */
+export type Citation = AnswerSource;
 
 export type StructuredAnswer = {
   text: string;
@@ -55,6 +52,9 @@ export type Message = {
   content: string;
   citations?: Citation[] | null;
   sources?: AnswerSource[] | null;
+  evidenceQuality?: EvidenceQuality;
+  evidenceQualityLabel?: string;
+  interpretationNote?: string;
   createdAt: string;
 };
 
@@ -79,3 +79,5 @@ export type AuthResponse = {
   user: User;
   token: string;
 };
+
+export type AskStage = "idle" | "retrieving" | "generating";

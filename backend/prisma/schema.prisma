@@ -161,12 +161,14 @@ enum MessageRole {
 }
 
 model ChatMessage {
-  id               String                    @id @default(uuid()) @db.Uuid
-  userId           String                    @map("user_id") @db.Uuid
-  chatSessionId    String                    @map("chat_session_id") @db.Uuid
-  role             MessageRole
-  content          String                    @db.Text
-  createdAt        DateTime                  @default(now()) @map("created_at")
+  id                  String                    @id @default(uuid()) @db.Uuid
+  userId              String                    @map("user_id") @db.Uuid
+  chatSessionId       String                    @map("chat_session_id") @db.Uuid
+  role                MessageRole
+  content             String                    @db.Text
+  evidenceQuality     String?                   @map("evidence_quality")
+  interpretationNote  String?                   @map("interpretation_note") @db.Text
+  createdAt           DateTime                  @default(now()) @map("created_at")
 
   user             User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   chatSession      ChatSession               @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)

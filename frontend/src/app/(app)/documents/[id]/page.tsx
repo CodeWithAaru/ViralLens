@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DocumentStatusBadge } from "@/components/documents/DocumentStatusBadge";
+import { DocumentViewer } from "@/components/documents/DocumentViewer";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,6 +16,11 @@ import { formatBytes, formatDate } from "@/lib/format";
 export default function DocumentDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const pageParam = searchParams.get("page");
+  const chunkId = searchParams.get("chunkId");
+  const page = pageParam ? Number.parseInt(pageParam, 10) : null;
+
   const [document, setDocument] = useState<DocumentItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +97,7 @@ export default function DocumentDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title={document.title}
         description={document.filename}
@@ -113,6 +119,12 @@ export default function DocumentDetailPage() {
       />
 
       {error && <Alert className="mb-4">{error}</Alert>}
+
+      <DocumentViewer
+        document={document}
+        page={Number.isFinite(page) ? page : null}
+        chunkId={chunkId}
+      />
 
       <Card className="space-y-4 p-6">
         <div className="flex items-center justify-between gap-3">
@@ -144,9 +156,7 @@ export default function DocumentDetailPage() {
           <span className="font-medium text-ink-950">{formatDate(document.updatedAt)}</span>
         </div>
         {document.errorMessage && (
-          <Alert>
-            Processing error: {document.errorMessage}
-          </Alert>
+          <Alert>Processing error: {document.errorMessage}</Alert>
         )}
       </Card>
     </div>

@@ -5,6 +5,7 @@ export { chatApi } from "./chat";
 export type {
   AnswerSource,
   AskResponse,
+  AskStage,
   AuthResponse,
   ChatSession,
   Citation,

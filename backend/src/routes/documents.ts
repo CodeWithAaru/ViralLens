@@ -10,6 +10,7 @@ import {
   createDocumentFromUpload,
   deleteDocument,
   getDocument,
+  getDocumentFile,
   listDocuments,
   reprocessDocument,
   uploadMetaSchema,
@@ -36,6 +37,26 @@ documentsRouter.get("/", async (req, res, next) => {
     next(err);
   }
 });
+
+documentsRouter.get(
+  "/:id/file",
+  validate(idParamsSchema, "params"),
+  requireDocumentOwner,
+  async (req, res, next) => {
+    try {
+      const file = await getDocumentFile(req.user!.id, req.params.id);
+      res.setHeader("Content-Type", file.mimeType || "application/octet-stream");
+      res.setHeader(
+        "Content-Disposition",
+        `inline; filename="${encodeURIComponent(file.filename)}"`,
+      );
+      res.setHeader("Content-Length", String(file.buffer.byteLength));
+      res.send(file.buffer);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 documentsRouter.get(
   "/:id",

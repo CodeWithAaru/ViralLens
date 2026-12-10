@@ -97,6 +97,8 @@ async function persistAssistant(
       chatSessionId: sessionId,
       role: MessageRole.ASSISTANT,
       content: answer.text,
+      evidenceQuality: answer.evidenceQuality,
+      interpretationNote: answer.interpretationNote ?? null,
       sourceReferences: {
         create: sources.map((source) => ({
           userId,
@@ -194,11 +196,17 @@ export async function getSession(userId: string, sessionId: string) {
             EVIDENCE_QUALITY_LABELS[evidenceQuality] ?? EVIDENCE_QUALITY_LABELS.MODERATE,
         };
       });
+      const evidenceQuality = message.evidenceQuality as EvidenceQuality | null;
       return {
         id: message.id,
         role: message.role,
         content: message.content,
         createdAt: message.createdAt,
+        evidenceQuality: evidenceQuality ?? undefined,
+        evidenceQualityLabel: evidenceQuality
+          ? EVIDENCE_QUALITY_LABELS[evidenceQuality]
+          : undefined,
+        interpretationNote: message.interpretationNote ?? undefined,
         citations: sources,
         sources,
       };
@@ -347,7 +355,11 @@ export async function askQuestion(
       role: assistantMessage.role,
       content: assistantMessage.content,
       createdAt: assistantMessage.createdAt,
+      evidenceQuality: answer.evidenceQuality,
+      evidenceQualityLabel: answer.evidenceQualityLabel,
+      interpretationNote: answer.interpretationNote,
       citations: publicSrc,
+      sources: publicSrc,
     },
   };
 }

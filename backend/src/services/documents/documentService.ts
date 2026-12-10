@@ -91,6 +91,37 @@ export async function getDocument(userId: string, documentId: string) {
   return shapeDocument(doc);
 }
 
+export async function getDocumentFile(userId: string, documentId: string) {
+  const doc = await prisma.document.findFirst({
+    where: { id: documentId, userId },
+    select: {
+      id: true,
+      title: true,
+      currentVersion: {
+        select: {
+          filename: true,
+          mimeType: true,
+          sizeBytes: true,
+          storageKey: true,
+        },
+      },
+    },
+  });
+
+  if (!doc?.currentVersion) throw new NotFoundError("Document not found");
+
+  const storage = getStorage();
+  const buffer = await storage.get(doc.currentVersion.storageKey);
+
+  return {
+    buffer,
+    filename: doc.currentVersion.filename,
+    mimeType: doc.currentVersion.mimeType,
+    sizeBytes: doc.currentVersion.sizeBytes,
+    title: doc.title,
+  };
+}
+
 export async function createDocumentFromUpload(options: {
   userId: string;
   file: Express.Multer.File;
