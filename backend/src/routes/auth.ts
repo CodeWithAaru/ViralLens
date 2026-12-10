@@ -1,0 +1,39 @@
+import { Router } from "express";
+import { requireAuth } from "../middleware/auth";
+import { validate } from "../middleware/validate";
+import {
+  getMe,
+  login,
+  loginSchema,
+  register,
+  registerSchema,
+} from "../services/auth/authService";
+
+export const authRouter = Router();
+
+authRouter.post("/register", validate(registerSchema), async (req, res, next) => {
+  try {
+    const result = await register(req.body);
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post("/login", validate(loginSchema), async (req, res, next) => {
+  try {
+    const result = await login(req.body);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.get("/me", requireAuth, async (req, res, next) => {
+  try {
+    const user = await getMe(req.user!.id);
+    res.json({ user });
+  } catch (err) {
+    next(err);
+  }
+});

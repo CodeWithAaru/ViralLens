@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --surface: #fffdf9;
+  --ink: #151c1a;
+  --muted: #5b736a;
+  --line: rgba(42, 53, 50, 0.12);
+  --accent: #c45c26;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: #f7f3ec;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(196, 92, 38, 0.22);
+}
+
+@layer components {
+  .vl-shell {
+    @apply min-h-screen bg-grain text-ink-950;
+  }
+
+  .vl-panel {
+    @apply rounded-2xl border border-ink-900/10 bg-paper-card/90 shadow-soft backdrop-blur-sm;
+  }
+
+  .vl-input {
+    @apply w-full rounded-xl border border-ink-900/15 bg-white/80 px-3.5 py-2.5 text-sm text-ink-950 outline-none transition placeholder:text-ink-400 focus:border-accent focus:ring-2 focus:ring-accent/20;
+  }
+
+  .vl-button {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ink-950 px-4 py-2.5 text-sm font-medium text-paper transition hover:bg-ink-800 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .vl-button-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink-900/15 bg-white/70 px-4 py-2.5 text-sm font-medium text-ink-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .vl-button-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}

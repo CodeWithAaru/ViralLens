@@ -1,0 +1,167 @@
+# ViralLens
+
+Private document intelligence platform. Upload documents, index their content, and ask grounded questions — with answers backed by retrieved excerpts from your own files.
+
+## Architecture
+
+```
+ViralLens-Chat/
+├── backend/          Express + TypeScript API (Prisma, pgvector, JWT auth)
+├── frontend/         Next.js + TypeScript + Tailwind UI
+└── docker-compose.yml  PostgreSQL 16 with pgvector
+```
+
+| Layer | Stack |
+| --- | --- |
+| Frontend | Next.js (App Router), TypeScript, Tailwind CSS |
+| Backend | Node.js, Express, TypeScript |
+| Database | PostgreSQL + pgvector |
+| ORM | Prisma |
+| Auth | JWT (Bearer tokens) |
+| Storage | Local disk (dev) with S3-compatible driver abstraction |
+| AI | Configurable LLM + embedding providers via environment variables |
+
+## Prerequisites
+
+- Node.js 20+
+- Docker / Docker Compose
+- npm 10+
+
+## Quick start
+
+### 1. Start PostgreSQL (with pgvector)
+
+```bash
+docker compose up -d
+```
+
+### 2. Backend
+
+```bash
+cd backend
+cp .env.example .env   # already usable defaults for local mock mode
+npm install
+npx prisma migrate deploy
+npm run dev
+```
+
+API listens on [http://localhost:4000](http://localhost:4000).
+
+Health checks:
+
+- `GET /health` — liveness
+- `GET /ready` — database, storage, LLM, embeddings
+
+### 3. Frontend
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+App listens on [http://localhost:3000](http://localhost:3000).
+
+### 4. Use the product
+
+1. Create an account at `/register`
+2. Upload a PDF, TXT, or Markdown file
+3. Wait until the document status is **ready**
+4. Ask questions in the workspace
+
+By default the API uses **mock** LLM and embedding providers so you can develop without external API keys. Answers will be heuristic placeholders; retrieval still runs against stored chunk vectors.
+
+## Environment configuration
+
+### Backend (`backend/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Signing secret (≥ 32 characters) |
+| `STORAGE_DRIVER` | `local` or `s3` |
+| `STORAGE_LOCAL_PATH` | Local private storage root |
+| `S3_*` | Bucket credentials when `STORAGE_DRIVER=s3` |
+| `LLM_PROVIDER` | `mock` \| `openai` \| `anthropic` \| `ollama` |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | LLM settings |
+| `EMBEDDING_PROVIDER` | `mock` \| `openai` \| `ollama` |
+| `EMBEDDING_*` | Embedding model + dimensions |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | Text chunking |
+| `MAX_UPLOAD_BYTES` | Upload size limit |
+| `ALLOWED_MIME_TYPES` | Comma-separated MIME allow-list |
+
+### Frontend (`frontend/.env.local`)
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | Backend base URL (default `http://localhost:4000`) |
+
+### Example: OpenAI-compatible providers
+
+```env
+LLM_PROVIDER=openai
+LLM_API_KEY=sk-...
+LLM_MODEL=gpt-4o-mini
+
+EMBEDDING_PROVIDER=openai
+EMBEDDING_API_KEY=sk-...
+EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIMENSIONS=1536
+```
+
+### Example: local Ollama
+
+```env
+LLM_PROVIDER=ollama
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_MODEL=llama3.2
+
+EMBEDDING_PROVIDER=ollama
+EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1
+EMBEDDING_MODEL=nomic-embed-text
+EMBEDDING_DIMENSIONS=768
+```
+
+If you change `EMBEDDING_DIMENSIONS`, recreate the database (or alter the `document_chunks.embedding` column) so the vector size matches.
+
+## API overview
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| POST | `/api/auth/register` | No | Create account |
+| POST | `/api/auth/login` | No | Obtain JWT |
+| GET | `/api/auth/me` | Yes | Current user |
+| GET/POST/DELETE | `/api/documents` | Yes | List / upload / delete |
+| POST | `/api/documents/:id/reprocess` | Yes | Re-run parsing + embeddings |
+| GET/POST/DELETE | `/api/chat/conversations` | Yes | Conversation CRUD |
+| POST | `/api/chat/ask` | Yes | Ask a question (RAG) |
+
+Upload uses `multipart/form-data` with field name `file` (optional `title`).
+
+## Scripts
+
+**Backend**
+
+- `npm run dev` — watch mode
+- `npm run build` / `npm start` — production
+- `npm run lint` / `npm run format`
+- `npm run db:migrate` — Prisma migrate (dev)
+- `npm run db:studio` — Prisma Studio
+
+**Frontend**
+
+- `npm run dev` / `npm run build` / `npm start`
+- `npm run lint` / `npm run format`
+
+## Security notes
+
+- Documents are stored privately (local filesystem under `backend/storage`, or a private S3 bucket).
+- JWT secrets must be long and random in production.
+- CORS is restricted to `CORS_ORIGIN`.
+- Rate limiting is enabled on auth and API routes.
+- Never commit real `.env` files or uploaded documents.
+
+## License
+
+Private / proprietary — all rights reserved unless otherwise stated.
