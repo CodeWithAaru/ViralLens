@@ -41,3 +41,26 @@ export function viewerHref(source: AnswerSource): string {
   const qs = params.toString();
   return `/documents/${source.documentId}${qs ? `?${qs}` : ""}`;
 }
+
+/** Clear cached citation excerpts for a deleted document. */
+export function clearSourcesForDocument(documentId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (!key?.startsWith(PREFIX)) continue;
+      const raw = sessionStorage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as { documentId?: string };
+        if (parsed.documentId === documentId) keys.push(key);
+      } catch {
+        // ignore malformed
+      }
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}

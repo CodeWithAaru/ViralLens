@@ -78,6 +78,21 @@ model Document {
   @@map("documents")
 }
 
+/** Storage keys that failed cleanup after DB delete — swept on startup / periodically */
+model OrphanStorageKey {
+  id        String   @id @default(uuid()) @db.Uuid
+  storageKey String  @unique @map("storage_key")
+  userId    String?  @map("user_id") @db.Uuid
+  documentId String? @map("document_id") @db.Uuid
+  attempts  Int      @default(0)
+  lastError String?  @map("last_error") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([createdAt])
+  @@map("orphan_storage_keys")
+}
+
 model DocumentVersion {
   id               String                    @id @default(uuid()) @db.Uuid
   userId           String                    @map("user_id") @db.Uuid

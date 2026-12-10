@@ -138,6 +138,20 @@ export async function processDocumentVersion(versionId: string): Promise<void> {
     }
 
     await setVersionStatus(versionId, DocumentStatus.READY, null, pageCount);
+
+    // Promote newest READY version to current; never touch current on FAILED/PARTIAL paths.
+    const newest = await prisma.documentVersion.findFirst({
+      where: { documentId: version.documentId, userId: version.userId },
+      orderBy: { versionNumber: "desc" },
+      select: { id: true },
+    });
+    if (newest?.id === versionId) {
+      await prisma.document.updateMany({
+        where: { id: version.documentId, userId: version.userId },
+        data: { currentVersionId: versionId },
+      });
+    }
+
     logger.info(
       {
         documentId: version.documentId,

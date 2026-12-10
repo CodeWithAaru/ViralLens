@@ -71,6 +71,8 @@ export default function DocumentsPage() {
     if (!window.confirm("Delete this document and all of its indexed content?")) return;
     try {
       await documentsApi.remove(id);
+      const { clearSourcesForDocument } = await import("@/lib/sourceStorage");
+      clearSourcesForDocument(id);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Delete failed");

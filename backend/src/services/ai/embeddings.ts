@@ -63,7 +63,10 @@ class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvider {
 
     if (!response.ok) {
       const body = await response.text();
-      logger.error({ status: response.status, body }, "Embedding request failed");
+      logger.error(
+        { status: response.status, bodyLength: body.length },
+        "Embedding request failed",
+      );
       throw new AppError("Embedding request failed", {
         statusCode: 502,
         code: "EMBEDDING_ERROR",

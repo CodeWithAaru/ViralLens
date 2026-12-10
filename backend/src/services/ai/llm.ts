@@ -104,7 +104,10 @@ class OpenAiCompatibleLlmProvider implements LlmProvider {
 
     if (!response.ok) {
       const body = await response.text();
-      logger.error({ status: response.status, body }, "LLM request failed");
+      logger.error(
+        { status: response.status, bodyLength: body.length },
+        "LLM request failed",
+      );
       throw new AppError("Language model request failed", {
         statusCode: 502,
         code: "LLM_ERROR",
@@ -169,7 +172,10 @@ class AnthropicLlmProvider implements LlmProvider {
 
     if (!response.ok) {
       const body = await response.text();
-      logger.error({ status: response.status, body }, "Anthropic request failed");
+      logger.error(
+        { status: response.status, bodyLength: body.length },
+        "Anthropic request failed",
+      );
       throw new AppError("Language model request failed", {
         statusCode: 502,
         code: "LLM_ERROR",

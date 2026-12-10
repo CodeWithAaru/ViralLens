@@ -6,15 +6,32 @@ import { env } from "../../config/env";
 import { NotFoundError, ValidationError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
 import { prisma } from "../../lib/prisma";
+import { sanitizeText } from "../../lib/sanitize";
 import { getStorage } from "../storage";
+import { deleteStorageKeyWithRetry } from "../storage/orphanCleanup";
 import { processDocumentVersion } from "./processing";
 
 export const uploadMetaSchema = z.object({
   title: z.string().min(1).max(200).optional(),
 });
 
+export const reprocessBodySchema = z.object({
+  versionId: z.string().uuid().optional(),
+});
+
 function sanitizeFilename(name: string): string {
-  return path.basename(name).replace(/[^\w.\- ()[\]]+/g, "_").slice(0, 180);
+  const base = path.basename(name).replace(/[^\w.\- ()[\]]+/g, "_").slice(0, 180);
+  return sanitizeText(base, 180) || "document";
+}
+
+function assertAllowedUpload(file: Express.Multer.File) {
+  if (!file) throw new ValidationError("File is required");
+  if (file.size > env.MAX_UPLOAD_BYTES) {
+    throw new ValidationError(`File exceeds max size of ${env.MAX_UPLOAD_BYTES} bytes`);
+  }
+  if (!env.ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+    throw new ValidationError(`MIME type not allowed: ${file.mimetype}`);
+  }
 }
 
 const documentListSelect = {
@@ -37,23 +54,25 @@ const documentListSelect = {
   _count: { select: { chunks: true } },
 } as const;
 
-function shapeDocument<T extends {
-  id: string;
-  title: string;
-  createdAt: Date;
-  updatedAt: Date;
-  currentVersion: {
+function shapeDocument<
+  T extends {
     id: string;
-    versionNumber: number;
-    filename: string;
-    mimeType: string;
-    sizeBytes: number;
-    status: DocumentStatus;
-    pageCount: number | null;
-    errorMessage: string | null;
-  } | null;
-  _count?: { chunks: number };
-}>(doc: T) {
+    title: string;
+    createdAt: Date;
+    updatedAt: Date;
+    currentVersion: {
+      id: string;
+      versionNumber: number;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+      status: DocumentStatus;
+      pageCount: number | null;
+      errorMessage: string | null;
+    } | null;
+    _count?: { chunks: number };
+  },
+>(doc: T) {
   const version = doc.currentVersion;
   return {
     id: doc.id,
@@ -122,6 +141,36 @@ export async function getDocumentFile(userId: string, documentId: string) {
   };
 }
 
+export async function listDocumentVersions(userId: string, documentId: string) {
+  const document = await prisma.document.findFirst({
+    where: { id: documentId, userId },
+    select: { id: true, currentVersionId: true },
+  });
+  if (!document) throw new NotFoundError("Document not found");
+
+  const versions = await prisma.documentVersion.findMany({
+    where: { documentId, userId },
+    orderBy: { versionNumber: "desc" },
+    select: {
+      id: true,
+      versionNumber: true,
+      filename: true,
+      mimeType: true,
+      sizeBytes: true,
+      status: true,
+      pageCount: true,
+      errorMessage: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+
+  return versions.map((v) => ({
+    ...v,
+    isCurrent: v.id === document.currentVersionId,
+  }));
+}
+
 export async function createDocumentFromUpload(options: {
   userId: string;
   file: Express.Multer.File;
@@ -129,16 +178,7 @@ export async function createDocumentFromUpload(options: {
 }) {
   const { userId, file } = options;
   const meta = uploadMetaSchema.parse({ title: options.title });
-
-  if (!file) {
-    throw new ValidationError("File is required");
-  }
-  if (file.size > env.MAX_UPLOAD_BYTES) {
-    throw new ValidationError(`File exceeds max size of ${env.MAX_UPLOAD_BYTES} bytes`);
-  }
-  if (!env.ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-    throw new ValidationError(`MIME type not allowed: ${file.mimetype}`);
-  }
+  assertAllowedUpload(file);
 
   const filename = sanitizeFilename(file.originalname || "document");
   const documentId = randomUUID();
@@ -148,8 +188,8 @@ export async function createDocumentFromUpload(options: {
   const storage = getStorage();
   await storage.put(storageKey, file.buffer, file.mimetype);
 
-  const title = (meta.title?.trim() || filename.replace(/\.[^.]+$/, "") || "Untitled").slice(
-    0,
+  const title = sanitizeText(
+    meta.title?.trim() || filename.replace(/\.[^.]+$/, "") || "Untitled",
     200,
   );
 
@@ -176,6 +216,7 @@ export async function createDocumentFromUpload(options: {
       },
     });
 
+    // First version becomes current pointer immediately; retrieval still requires READY.
     return tx.document.update({
       where: { id: created.id },
       data: { currentVersionId: versionId },
@@ -190,40 +231,211 @@ export async function createDocumentFromUpload(options: {
   return shapeDocument(document);
 }
 
-export async function deleteDocument(userId: string, documentId: string): Promise<void> {
+/** Upload a newer version without switching current until READY. */
+export async function uploadDocumentVersion(options: {
+  userId: string;
+  documentId: string;
+  file: Express.Multer.File;
+}) {
+  const { userId, documentId, file } = options;
+  assertAllowedUpload(file);
+
+  const document = await prisma.document.findFirst({
+    where: { id: documentId, userId },
+    select: { id: true },
+  });
+  if (!document) throw new NotFoundError("Document not found");
+
+  const latest = await prisma.documentVersion.findFirst({
+    where: { documentId, userId },
+    orderBy: { versionNumber: "desc" },
+    select: { versionNumber: true },
+  });
+  const versionNumber = (latest?.versionNumber ?? 0) + 1;
+  const versionId = randomUUID();
+  const filename = sanitizeFilename(file.originalname || "document");
+  const storageKey = `users/${userId}/documents/${documentId}/v${versionNumber}/${filename}`;
+
+  const storage = getStorage();
+  await storage.put(storageKey, file.buffer, file.mimetype);
+
+  const version = await prisma.documentVersion.create({
+    data: {
+      id: versionId,
+      userId,
+      documentId,
+      versionNumber,
+      filename,
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      storageKey,
+      status: DocumentStatus.PENDING,
+    },
+    select: {
+      id: true,
+      versionNumber: true,
+      filename: true,
+      mimeType: true,
+      sizeBytes: true,
+      status: true,
+      pageCount: true,
+      errorMessage: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+
+  void processDocumentVersion(versionId).catch((err) => {
+    logger.error({ err, documentId, versionId }, "New version processing failed");
+  });
+
+  return { ...version, isCurrent: false };
+}
+
+export async function activateDocumentVersion(
+  userId: string,
+  documentId: string,
+  versionId: string,
+) {
+  const version = await prisma.documentVersion.findFirst({
+    where: { id: versionId, documentId, userId },
+    select: { id: true, status: true, versionNumber: true },
+  });
+  if (!version) throw new NotFoundError("Document version not found");
+  if (version.status !== DocumentStatus.READY) {
+    throw new ValidationError("Only READY versions can be activated", {
+      status: version.status,
+    });
+  }
+
+  await prisma.document.update({
+    where: { id: documentId },
+    data: { currentVersionId: version.id },
+  });
+
+  return {
+    id: documentId,
+    currentVersionId: version.id,
+    versionNumber: version.versionNumber,
+  };
+}
+
+/**
+ * Promote a version to current when it becomes READY and is the newest version.
+ * Never demotes a prior READY version on FAILED/PARTIAL of a newer upload.
+ */
+export async function maybePromoteVersionOnReady(versionId: string): Promise<void> {
+  const version = await prisma.documentVersion.findUnique({
+    where: { id: versionId },
+    select: {
+      id: true,
+      documentId: true,
+      userId: true,
+      versionNumber: true,
+      status: true,
+    },
+  });
+  if (!version || version.status !== DocumentStatus.READY) return;
+
+  const newest = await prisma.documentVersion.findFirst({
+    where: { documentId: version.documentId, userId: version.userId },
+    orderBy: { versionNumber: "desc" },
+    select: { id: true, versionNumber: true },
+  });
+  if (!newest || newest.id !== version.id) return;
+
+  await prisma.document.updateMany({
+    where: { id: version.documentId, userId: version.userId },
+    data: { currentVersionId: version.id },
+  });
+
+  logger.info(
+    { documentId: version.documentId, versionId: version.id, versionNumber: version.versionNumber },
+    "Promoted READY version to current",
+  );
+}
+
+export async function deleteDocument(
+  userId: string,
+  documentId: string,
+): Promise<{ storageCleanup: "complete" | "pending" }> {
   const document = await prisma.document.findFirst({
     where: { id: documentId, userId },
     include: { versions: { select: { storageKey: true } } },
   });
   if (!document) throw new NotFoundError("Document not found");
 
-  const storage = getStorage();
-  for (const version of document.versions) {
-    await storage.delete(version.storageKey).catch((err) => {
-      logger.warn({ err, documentId }, "Failed to delete stored file");
-    });
-  }
+  const storageKeys = document.versions.map((v) => v.storageKey);
 
-  await prisma.$transaction([
-    prisma.document.update({
+  // DB first: document-scoped chat sessions + cascade versions/chunks/embeddings/source refs
+  await prisma.$transaction(async (tx) => {
+    await tx.chatSession.deleteMany({
+      where: { documentId, userId },
+    });
+    await tx.document.update({
       where: { id: documentId },
       data: { currentVersionId: null },
-    }),
-    prisma.document.delete({ where: { id: documentId } }),
-  ]);
+    });
+    await tx.document.delete({ where: { id: documentId } });
+  });
+
+  let pending = false;
+  for (const storageKey of storageKeys) {
+    const ok = await deleteStorageKeyWithRetry(storageKey, { userId, documentId });
+    if (!ok) pending = true;
+  }
+
+  return { storageCleanup: pending ? "pending" : "complete" };
 }
 
-export async function reprocessDocument(userId: string, documentId: string) {
+export async function reprocessDocument(
+  userId: string,
+  documentId: string,
+  versionId?: string,
+) {
   const document = await prisma.document.findFirst({
     where: { id: documentId, userId },
     select: { id: true, currentVersionId: true },
   });
-  if (!document?.currentVersionId) throw new NotFoundError("Document not found");
+  if (!document) throw new NotFoundError("Document not found");
 
-  void processDocumentVersion(document.currentVersionId).catch((err) => {
-    logger.error({ err, documentId }, "Reprocess failed");
+  let targetId = versionId;
+  if (!targetId) {
+    // Prefer latest non-current version; else current if not READY
+    const latestNonCurrent = await prisma.documentVersion.findFirst({
+      where: {
+        documentId,
+        userId,
+        ...(document.currentVersionId
+          ? { id: { not: document.currentVersionId } }
+          : {}),
+      },
+      orderBy: { versionNumber: "desc" },
+      select: { id: true },
+    });
+    targetId = latestNonCurrent?.id ?? document.currentVersionId ?? undefined;
+  }
+  if (!targetId) throw new NotFoundError("Document version not found");
+
+  const version = await prisma.documentVersion.findFirst({
+    where: { id: targetId, documentId, userId },
+    select: { id: true, status: true },
   });
-  return { id: document.id, status: DocumentStatus.PROCESSING };
+  if (!version) throw new NotFoundError("Document version not found");
+
+  const isCurrent = version.id === document.currentVersionId;
+  if (isCurrent && version.status === DocumentStatus.READY) {
+    throw new ValidationError(
+      "Cannot reprocess the active READY version in place. Upload a new version instead.",
+      { versionId: version.id },
+    );
+  }
+
+  void processDocumentVersion(version.id).catch((err) => {
+    logger.error({ err, documentId, versionId: version.id }, "Reprocess failed");
+  });
+
+  return { id: document.id, versionId: version.id, status: DocumentStatus.PROCESSING };
 }
 
 /** Convenience for callers that only have documentId */

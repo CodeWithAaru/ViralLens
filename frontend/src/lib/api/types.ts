@@ -23,6 +23,20 @@ export type DocumentItem = {
   _count?: { chunks: number };
 };
 
+export type DocumentVersion = {
+  id: string;
+  versionNumber: number;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: DocumentStatus;
+  pageCount: number | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  isCurrent: boolean;
+};
+
 export type EvidenceQuality = "STRONG" | "MODERATE" | "WEAK" | "INSUFFICIENT";
 
 export type AnswerSource = {

@@ -172,8 +172,12 @@ Upload uses `multipart/form-data` with field name `file` (optional `title`).
 
 - Documents are stored privately (local filesystem under `backend/storage`, or a private S3 bucket).
 - JWT secrets must be long and random in production.
-- CORS is restricted to `CORS_ORIGIN`.
-- Rate limiting is enabled on auth and API routes.
+- Set production `CORS_ORIGIN` to your frontend origin(s) only (comma-separated). Helmet security headers are enabled on the API.
+- Rate limits: auth (20/15m), uploads (20/min), ask (30/min), file download (60/min), general API (120/min).
+- Ownership is enforced on every document/chat ID route; retrieval SQL always binds the authenticated `userId`.
+- Provider error bodies are not logged (status only). Authorization headers and secrets are redacted from logs.
+- Document contents are treated as untrusted data in prompts (prompt-injection resistant framing).
+- Document delete removes app-controlled rows and files; see `docs/API.md` retention policy for chat history and external-provider limitations.
 - Never commit real `.env` files or uploaded documents.
 
 ## License

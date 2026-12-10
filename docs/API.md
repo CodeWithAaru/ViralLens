@@ -119,12 +119,25 @@ All document routes require auth. Cross-user access returns `404 NOT_FOUND`.
 | --- | --- | --- |
 | `GET` | `/api/documents` | List the caller's documents |
 | `GET` | `/api/documents/:id` | Get one owned document |
-| `POST` | `/api/documents` | Upload (`multipart/form-data`, field `file`, optional `title`) |
-| `GET` | `/api/documents/:id/file` | Download/preview current version file (auth + ownership; `Content-Disposition: inline`) |
-| `POST` | `/api/documents/:id/reprocess` | Re-run parsing/embeddings for current version |
-| `DELETE` | `/api/documents/:id` | Delete document, versions, chunks, and stored files |
+| `POST` | `/api/documents` | Upload (`multipart/form-data`, field `file`, optional `title`) — creates Document + v1 |
+| `GET` | `/api/documents/:id/file` | Download/preview **current** version file (auth + ownership) |
+| `GET` | `/api/documents/:id/versions` | List version history (`isCurrent`, status, filename, …) |
+| `POST` | `/api/documents/:id/versions` | Upload a **newer** version (does not switch current until READY) |
+| `POST` | `/api/documents/:id/versions/:versionId/activate` | Mark a **READY** version active |
+| `POST` | `/api/documents/:id/reprocess` | Retry processing for a **non-current** or non-READY version (`versionId?`). Rejects reprocess of the active READY version |
+| `DELETE` | `/api/documents/:id` | Delete document + versions + chunks/embeddings + scoped chats + storage (see retention) |
 
-Upload creates a `Document` plus `DocumentVersion` v1. Chunks belong to that version and always store `userId`.
+Upload creates a `Document` plus `DocumentVersion` v1 (set as current pointer; retrieval still requires `READY`). Newer versions process independently; on **READY**, the newest version is promoted to `currentVersionId`. On **FAILED**/**PARTIAL**, the previous current version (and its chunks) remain active so answers never fall back to wiped data. Chunks always store `userId` and are scoped by `document_version_id`. Do not disable `RETRIEVAL_CURRENT_VERSION_ONLY` in multi-version deployments.
+
+### Deletion & retention
+
+**Deleted under application control:** document row; all versions; extracted chunks and pgvector embeddings; original files in configured local/S3 storage (with retries; persistent failures recorded in `orphan_storage_keys` and swept on startup); `DocumentSourceReference` rows; chat sessions whose `documentId` pointed at the document (and their messages).
+
+**Retained by design:** chat sessions **not** scoped to that document — message text may still contain quoted excerpts, though source refs to deleted chunks are removed.
+
+**Outside app control:** database backups/PITR, object-store versioning/soft-delete if enabled by the operator, LLM/embedding provider logs, browser caches, and org SIEM. Configure provider retention separately.
+
+Delete response: `{ "storageCleanup": "complete" | "pending" }`.
 
 ### Ingestion pipeline
 

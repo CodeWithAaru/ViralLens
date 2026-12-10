@@ -12,11 +12,20 @@ export const prismaMock = {
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
     delete: vi.fn(),
   },
   documentVersion: {
     create: vi.fn(),
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
+  },
+  orphanStorageKey: {
+    upsert: vi.fn(),
+    findMany: vi.fn(),
+    delete: vi.fn(),
     update: vi.fn(),
   },
   documentChunk: {

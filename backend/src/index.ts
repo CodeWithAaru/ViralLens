@@ -4,6 +4,7 @@ import { env } from "./config/env";
 import { logger } from "./lib/logger";
 import { prisma } from "./lib/prisma";
 import { ensureVectorIndexes } from "./services/rag";
+import { sweepOrphanStorageKeys } from "./services/storage/orphanCleanup";
 
 async function bootstrap() {
   if (env.STORAGE_DRIVER === "local") {
@@ -12,6 +13,9 @@ async function bootstrap() {
 
   await prisma.$connect();
   await ensureVectorIndexes();
+  void sweepOrphanStorageKeys().catch((err) => {
+    logger.warn({ err }, "Orphan storage sweep failed at startup");
+  });
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

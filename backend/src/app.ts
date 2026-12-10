@@ -35,6 +35,29 @@ export function createApp() {
       autoLogging: {
         ignore: (req) => req.url === "/health" || req.url === "/ready",
       },
+      serializers: {
+        req(req) {
+          return {
+            id: req.id,
+            method: req.method,
+            url: req.url,
+          };
+        },
+      },
+      redact: {
+        paths: [
+          "req.headers.authorization",
+          "req.headers.cookie",
+          "*.password",
+          "*.passwordHash",
+          "*.apiKey",
+          "*.token",
+          "LLM_API_KEY",
+          "EMBEDDING_API_KEY",
+          "JWT_SECRET",
+        ],
+        remove: true,
+      },
     }),
   );
 
@@ -49,6 +72,30 @@ export function createApp() {
     message: { error: { code: "RATE_LIMITED", message: "Too many authentication attempts" } },
   });
 
+  const uploadLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many uploads" } },
+  });
+
+  const askLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many questions" } },
+  });
+
+  const fileLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many file requests" } },
+  });
+
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 120,
@@ -59,8 +106,24 @@ export function createApp() {
 
   app.use(healthRouter);
   app.use("/api/auth", authLimiter, authRouter);
-  app.use("/api/documents", apiLimiter, documentsRouter);
-  app.use("/api/chat", apiLimiter, chatRouter);
+
+  // Apply specialized limiters before the general documents router mounts
+  app.use("/api/documents", (req, res, next) => {
+    if (req.method === "POST" && (req.path === "/" || req.path.endsWith("/versions"))) {
+      return uploadLimiter(req, res, next);
+    }
+    if (req.method === "GET" && req.path.endsWith("/file")) {
+      return fileLimiter(req, res, next);
+    }
+    return apiLimiter(req, res, next);
+  }, documentsRouter);
+
+  app.use("/api/chat", (req, res, next) => {
+    if (req.method === "POST" && req.path === "/ask") {
+      return askLimiter(req, res, next);
+    }
+    return apiLimiter(req, res, next);
+  }, chatRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

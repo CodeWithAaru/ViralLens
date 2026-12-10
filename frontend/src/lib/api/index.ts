@@ -11,6 +11,7 @@ export type {
   Citation,
   DocumentItem,
   DocumentStatus,
+  DocumentVersion,
   EvidenceQuality,
   Message,
   StructuredAnswer,

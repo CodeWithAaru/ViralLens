@@ -16,4 +16,18 @@ export const logger = pino({
   base: {
     service: "virallens-api",
   },
+  redact: {
+    paths: [
+      "req.headers.authorization",
+      "req.headers.cookie",
+      "*.password",
+      "*.passwordHash",
+      "*.apiKey",
+      "*.token",
+      "password",
+      "passwordHash",
+      "authorization",
+    ],
+    remove: true,
+  },
 });
