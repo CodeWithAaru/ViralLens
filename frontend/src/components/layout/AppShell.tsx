@@ -17,10 +17,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="mx-auto flex min-h-screen max-w-[1440px]">
         <aside className="hidden w-64 shrink-0 border-r border-ink-900/10 bg-paper-card/80 md:flex md:flex-col">
           <div className="border-b border-ink-900/10 px-5 py-5">
-            <Link href="/dashboard" className="font-display text-2xl tracking-tight">
-              ViralLens
+            <Link href="/dashboard" className="flex items-center gap-2.5">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink-950 text-xs font-semibold text-paper shadow-sm">
+                V
+              </span>
+              <span className="font-display text-2xl tracking-tight">ViralLens</span>
             </Link>
-            <p className="mt-1 truncate text-xs text-ink-500">{user?.email}</p>
+            <p className="mt-1.5 truncate text-xs text-ink-500">{user?.email}</p>
           </div>
           <div className="flex-1">
             <SidebarNav />

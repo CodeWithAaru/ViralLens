@@ -50,7 +50,13 @@ export async function indexExtractedSections(
   });
 
   const embedResult = await embedAndStore(
-    chunks.map((c) => ({ chunkId: c.chunkId, content: c.content })),
+    chunks.map((c, idx) => {
+      const sectionTitle = planned[idx]?.sectionTitle;
+      return {
+        chunkId: c.chunkId,
+        content: sectionTitle ? `${sectionTitle}\n\n${c.content}` : c.content,
+      };
+    }),
     {},
     input.embeddingDeps,
   );

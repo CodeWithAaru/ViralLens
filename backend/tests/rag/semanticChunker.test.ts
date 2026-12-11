@@ -80,4 +80,48 @@ describe("planChunks", () => {
     expect(chunks[0]!.sectionType).toBe("table");
     expect(chunks[0]!.content.split("\n")).toHaveLength(3);
   });
+
+  it("repeats table header row on subsequent chunks when splitting large tables", () => {
+    const table = [
+      "Name | Role",
+      "Alice | Engineer",
+      "Bob | Designer",
+      "Carol | Manager",
+      "Dave | Analyst",
+    ].join("\n");
+
+    const parts = splitTableByRows(table, 35);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.split("\n")[0]).toBe("Name | Role");
+    }
+  });
+
+  it("merges tiny adjacent prose sections on the same page", () => {
+    const sections: ExtractedSection[] = [
+      {
+        documentId: "doc-1",
+        documentVersionId: "ver-1",
+        pageNumber: 1,
+        content: "Short first paragraph.",
+        sectionType: "paragraph",
+        sectionTitle: "Overview",
+        extractionMethod: "PDF_TEXT",
+      },
+      {
+        documentId: "doc-1",
+        documentVersionId: "ver-1",
+        pageNumber: 1,
+        content: "Short second paragraph.",
+        sectionType: "paragraph",
+        sectionTitle: "Overview",
+        extractionMethod: "PDF_TEXT",
+      },
+    ];
+
+    const chunks = planChunks(sections, { chunkSize: 1000, chunkOverlap: 100 });
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]!.content).toContain("Short first paragraph.");
+    expect(chunks[0]!.content).toContain("Short second paragraph.");
+  });
 });

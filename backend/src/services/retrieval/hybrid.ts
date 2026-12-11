@@ -41,8 +41,24 @@ function mapKeywordRows(
   });
 }
 
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "by", "do", "for", "from",
+  "how", "i", "in", "is", "it", "of", "on", "or", "that", "the", "this",
+  "to", "was", "what", "when", "where", "which", "who", "why", "will", "with",
+]);
+
+function extractSearchTokens(question: string): string[] {
+  const raw = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+  return Array.from(new Set(raw)).slice(0, 12);
+}
+
 /**
  * Keyword / full-text candidates for hybrid retrieval.
+ * Uses OR-joined query terms against weighted title + sectionTitle + content
+ * so natural-language questions match even when not every word appears verbatim.
  * Always scoped to authenticated userId.
  */
 export const queryKeywords: QueryKeywordsFn = async ({
@@ -59,12 +75,20 @@ export const queryKeywords: QueryKeywordsFn = async ({
   const q = question.trim();
   if (!q) return [];
 
+  const tokens = extractSearchTokens(q);
+  const orQuery = tokens.join(" | ");
   const ids = documentIds?.filter(Boolean) ?? [];
   const currentClause = currentVersionOnly
     ? `AND c.document_version_id = d.current_version_id`
     : "";
 
   const params: unknown[] = [userId, q, limit];
+  let tsQueryExpr = `plainto_tsquery('english', $2)`;
+  if (orQuery) {
+    params.push(orQuery);
+    tsQueryExpr = `to_tsquery('english', $${params.length})`;
+  }
+
   let sql = `
     SELECT
       c.id AS "chunkId",
@@ -78,9 +102,13 @@ export const queryKeywords: QueryKeywordsFn = async ({
       c.extraction_method::text AS "extractionMethod",
       c.metadata,
       d.title AS "documentTitle",
-      ts_rank(
-        to_tsvector('english', c.content),
-        plainto_tsquery('english', $2)
+      (
+        ts_rank_cd(
+          setweight(to_tsvector('english', coalesce(d.title, '') || ' ' || coalesce(c.section_title, '')), 'A') ||
+          setweight(to_tsvector('english', c.content), 'B'),
+          ${tsQueryExpr}
+        ) +
+        ts_rank(to_tsvector('english', c.content), plainto_tsquery('english', $2)) * 0.5
       ) AS rank
     FROM document_chunks c
     INNER JOIN documents d ON d.id = c.document_id
@@ -89,7 +117,10 @@ export const queryKeywords: QueryKeywordsFn = async ({
       AND d.user_id = $1::uuid
       AND v.status = 'READY'
       ${currentClause}
-      AND to_tsvector('english', c.content) @@ plainto_tsquery('english', $2)
+      AND (
+        setweight(to_tsvector('english', coalesce(d.title, '') || ' ' || coalesce(c.section_title, '')), 'A') ||
+        setweight(to_tsvector('english', c.content), 'B')
+      ) @@ ${tsQueryExpr}
   `;
 
   if (ids.length > 0) {
@@ -192,15 +223,19 @@ export function reciprocalRankFusion(
   keywordHits: VectorHit[],
   k = 60,
 ): VectorHit[] {
-  const scores = new Map<string, { hit: VectorHit; score: number }>();
+  const scores = new Map<
+    string,
+    { hit: VectorHit; rrfScore: number; inVector: boolean; inKeyword: boolean }
+  >();
 
   vectorHits.forEach((hit, index) => {
     const rrf = 1 / (k + index + 1);
     const existing = scores.get(hit.chunkId);
     if (existing) {
-      existing.score += rrf;
+      existing.rrfScore += rrf;
+      existing.inVector = true;
     } else {
-      scores.set(hit.chunkId, { hit, score: rrf });
+      scores.set(hit.chunkId, { hit, rrfScore: rrf, inVector: true, inKeyword: false });
     }
   });
 
@@ -208,20 +243,32 @@ export function reciprocalRankFusion(
     const rrf = 1 / (k + index + 1);
     const existing = scores.get(hit.chunkId);
     if (existing) {
-      existing.score += rrf;
-      // Prefer richer vector hit distance when available
+      existing.rrfScore += rrf;
+      existing.inKeyword = true;
     } else {
-      scores.set(hit.chunkId, { hit, score: rrf });
+      scores.set(hit.chunkId, { hit, rrfScore: rrf, inVector: false, inKeyword: true });
     }
   });
 
+  const maxRrf = 2 / (k + 1);
+
   return Array.from(scores.values())
-    .sort((a, b) => b.score - a.score)
-    .map(({ hit, score }) => ({
-      ...hit,
-      // Encode fused rank as a distance-like value for downstream scoring
-      distance: Math.max(0, 1 - Math.min(1, score * k)),
-    }));
+    .sort((a, b) => b.rrfScore - a.rrfScore)
+    .map(({ hit, rrfScore, inVector, inKeyword }) => {
+      const normalizedRrf = Math.min(1, rrfScore / maxRrf);
+      // Preserve real vector distance for vector-only hits so similarityThreshold
+      // still filters weak matches; boost distance when both vector & keyword agree.
+      const distance =
+        inVector && !inKeyword
+          ? hit.distance
+          : inVector && inKeyword
+            ? Math.min(hit.distance, Math.max(0, 1 - normalizedRrf))
+            : Math.max(0, 1 - normalizedRrf);
+      return {
+        ...hit,
+        distance,
+      };
+    });
 }
 
 export function toRetrievedChunk(hit: VectorHit): RetrievedChunk {

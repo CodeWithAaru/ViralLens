@@ -184,10 +184,11 @@ describe("version isolation and user binding", () => {
 });
 
 describe("hybrid RRF", () => {
-  it("merges vector and keyword rankings", () => {
+  it("merges vector and keyword rankings without inflating weak vector-only hits", () => {
     const vector = [
       hit({ chunkId: "v1", content: "alpha", distance: 0.1 }),
       hit({ chunkId: "shared", content: "shared", distance: 0.2 }),
+      hit({ chunkId: "weak", content: "weak", distance: 0.85 }),
     ];
     const keyword = [
       hit({ chunkId: "shared", content: "shared", distance: 0.3 }),
@@ -196,8 +197,10 @@ describe("hybrid RRF", () => {
     const merged = reciprocalRankFusion(vector, keyword);
     expect(merged[0]!.chunkId).toBe("shared");
     expect(merged.map((m) => m.chunkId)).toEqual(
-      expect.arrayContaining(["shared", "v1", "k1"]),
+      expect.arrayContaining(["shared", "v1", "k1", "weak"]),
     );
+    const weakHit = merged.find((m) => m.chunkId === "weak")!;
+    expect(weakHit.distance).toBeCloseTo(0.85);
   });
 });
 

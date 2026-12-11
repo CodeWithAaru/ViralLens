@@ -42,8 +42,11 @@ export function AuthForm({ mode, onSubmit }: Props) {
   return (
     <main className="vl-shell flex min-h-screen items-center justify-center px-4 py-10">
       <Card className="w-full max-w-md p-8">
-        <Link href="/" className="font-display text-2xl text-ink-950">
-          ViralLens
+        <Link href="/" className="inline-flex items-center gap-2.5 text-ink-950">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink-950 text-sm font-semibold text-paper shadow-sm">
+            V
+          </span>
+          <span className="font-display text-2xl tracking-tight">ViralLens</span>
         </Link>
         <h1 className="mt-6 font-display text-3xl text-ink-950">
           {mode === "login" ? "Welcome back" : "Create your workspace"}

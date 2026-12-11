@@ -36,6 +36,183 @@ async function fetchWithTimeout(
   }
 }
 
+const MOCK_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "being",
+  "to",
+  "of",
+  "in",
+  "on",
+  "for",
+  "and",
+  "or",
+  "but",
+  "with",
+  "from",
+  "by",
+  "at",
+  "as",
+  "it",
+  "this",
+  "that",
+  "these",
+  "those",
+  "what",
+  "which",
+  "who",
+  "whom",
+  "how",
+  "many",
+  "much",
+  "can",
+  "could",
+  "should",
+  "would",
+  "do",
+  "does",
+  "did",
+  "get",
+  "got",
+  "about",
+  "into",
+  "their",
+  "there",
+  "them",
+  "they",
+  "you",
+  "your",
+  "me",
+  "my",
+  "we",
+  "our",
+]);
+
+function mockTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9$\s.-]/g, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 1 && !MOCK_STOPWORDS.has(t));
+}
+
+function parseMockExcerpts(system: string): Array<{ id: number; text: string }> {
+  const excerpts: Array<{ id: number; text: string }> = [];
+  const re =
+    /<<<DOCUMENT_EXCERPT\s+id=(\d+)[^>]*>>>\s*([\s\S]*?)\s*<<<END_DOCUMENT_EXCERPT>>>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(system)) !== null) {
+    excerpts.push({ id: Number(match[1]), text: match[2].trim() });
+  }
+  return excerpts;
+}
+
+function normalizeExcerptText(text: string): string {
+  // PDF extractors often hard-wrap lines; join wraps that are not real sentence breaks.
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/([^\n.!?])\n+(?=[a-z0-9])/gi, "$1 ")
+    .replace(/\n+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function splitSentences(text: string): string[] {
+  const normalized = normalizeExcerptText(text);
+  return normalized
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.replace(/\s+/g, " ").trim())
+    .filter((s) => s.length > 20);
+}
+
+/**
+ * Local/dev stand-in: extract the most question-relevant sentences from
+ * retrieved excerpts so demos work without a paid LLM API key.
+ */
+function mockGroundedAnswer(question: string, system: string): string {
+  const excerpts = parseMockExcerpts(system);
+  if (excerpts.length === 0) {
+    return JSON.stringify({
+      answer:
+        "The answer cannot be found in the uploaded documents. The retrieved excerpts do not contain enough evidence to answer this question.",
+      evidenceQuality: "INSUFFICIENT",
+      interpretationNote: null,
+      sourceExcerptIds: [],
+    });
+  }
+
+  const qTokens = mockTokens(question);
+  type Hit = { excerptId: number; sentence: string; score: number };
+  const hits: Hit[] = [];
+
+  for (const excerpt of excerpts) {
+    const sentences = splitSentences(excerpt.text);
+    const candidates = sentences.length ? sentences : [excerpt.text.slice(0, 400)];
+    for (const sentence of candidates) {
+      const sTokens = new Set(mockTokens(sentence));
+      let score = 0;
+      for (const t of qTokens) {
+        if (sTokens.has(t)) score += 1;
+        // light stemming: "days" ~ "day"
+        if (t.endsWith("s") && sTokens.has(t.slice(0, -1))) score += 1;
+      }
+      // Prefer sentences that contain numbers/currency when the question asks how many / amount
+      if (/\b(how many|how much|amount|stipend|usd|\$|days?|hours?)\b/i.test(question)) {
+        if (/\d|usd|\$/i.test(sentence)) score += 2;
+      }
+      if (score > 0) hits.push({ excerptId: excerpt.id, sentence, score });
+    }
+  }
+
+  hits.sort((a, b) => b.score - a.score);
+  const best = hits[0];
+  const minScore = Math.max(2, Math.ceil(qTokens.length * 0.25));
+
+  if (!best || best.score < minScore) {
+    return JSON.stringify({
+      answer:
+        "The answer cannot be found in the uploaded documents. The retrieved excerpts do not contain enough evidence to answer this question.",
+      evidenceQuality: "INSUFFICIENT",
+      interpretationNote: null,
+      sourceExcerptIds: [],
+    });
+  }
+
+  const chosen: Hit[] = [];
+  for (const hit of hits) {
+    if (hit.score < best.score - 2) break;
+    if (chosen.some((c) => c.sentence === hit.sentence)) continue;
+    chosen.push(hit);
+    if (chosen.length >= 3) break;
+  }
+
+  // Prefer the single best sentence when it clearly wins; avoid stuffing unrelated hits.
+  const primary =
+    chosen.length > 1 && chosen[0]!.score >= (chosen[1]?.score ?? 0) + 2
+      ? [chosen[0]!]
+      : chosen.slice(0, 2);
+
+  const body = primary.map((h) => h.sentence.replace(/\s+/g, " ").trim()).join(" ");
+  const answer = body.endsWith(".") ? body : `${body}.`;
+  const evidenceQuality =
+    best.score >= minScore + 3 ? "STRONG" : best.score >= minScore + 1 ? "MODERATE" : "WEAK";
+
+  return JSON.stringify({
+    answer,
+    evidenceQuality,
+    interpretationNote: null,
+    sourceExcerptIds: [...new Set(primary.map((h) => h.excerptId))].sort((a, b) => a - b),
+  });
+}
+
 class MockLlmProvider implements LlmProvider {
   readonly name = "mock";
 
@@ -45,26 +222,8 @@ class MockLlmProvider implements LlmProvider {
       .filter((m) => m.role === "system")
       .map((m) => m.content)
       .join("\n");
-
-    const hasExcerpts = /<<<DOCUMENT_EXCERPT/i.test(system);
-    if (!hasExcerpts) {
-      return JSON.stringify({
-        answer:
-          "The answer cannot be found in the uploaded documents. The retrieved excerpts do not contain enough evidence to answer this question.",
-        evidenceQuality: "INSUFFICIENT",
-        interpretationNote: null,
-        sourceExcerptIds: [],
-      });
-    }
-
-    const question = lastUser?.content?.slice(0, 160) ?? "your question";
-    return JSON.stringify({
-      answer: `Based on the provided document excerpts, here is a concise answer regarding “${question}”. Review the cited supporting text for specifics. (Mock provider — configure a real LLM for production.)`,
-      evidenceQuality: "MODERATE",
-      interpretationNote:
-        "Direct evidence is limited to the retrieved excerpts; surrounding wording may paraphrase those passages.",
-      sourceExcerptIds: [1],
-    });
+    const question = lastUser?.content?.trim() || "";
+    return mockGroundedAnswer(question, system);
   }
 }
 

@@ -4,7 +4,7 @@
   "private": true,
   "description": "ViralLens — private document intelligence platform",
   "scripts": {
-    "setup": "npm run db:up && node scripts/wait-for-postgres.mjs && npm run db:migrate",
+    "setup": "npm run db:up && node scripts/wait-for-postgres.mjs 127.0.0.1 5435 && npm run db:migrate",
     "dev": "concurrently -n api,web -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
